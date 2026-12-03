@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   Activity,
   LogOut,
-  MoreVertical,
+  ChevronsUpDown,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -65,7 +65,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
 
   const navSections = [
     {
-      title: 'Platform Core',
+      title: 'Platform',
       items: [
         {
           label: 'Dashboard',
@@ -101,7 +101,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
       ],
     },
     {
-      title: 'Infrastructure',
+      title: 'System',
       items: [
         {
           label: 'Pipeline Health',
@@ -117,7 +117,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
       {/* Mobile backdrop */}
       {effectiveIsOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#231817]/40 backdrop-blur-xs md:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#231817]/35 backdrop-blur-xs md:hidden transition-opacity"
           onClick={effectiveOnClose}
         />
       )}
@@ -126,163 +126,102 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
       <aside
         id="mobile-sidebar"
         className={cn(
-          "fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-[#EDE4E1] flex flex-col transition-all duration-300 ease-in-out shadow-xs",
-          // Mobile: always full width. Desktop: respect collapsed state
+          "fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-[#EDE4E1] flex flex-col transition-all duration-300 ease-in-out",
           "w-72",
           isCollapsed && "md:w-20",
-          // Mobile: slide in/out. Desktop: always visible, no translate
           effectiveIsOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
         )}
       >
         {/* Brand / Logo Header */}
         <div
           className={cn(
-            "border-b border-[#EDE4E1] flex items-center transition-all bg-gradient-to-b from-[#FFF5F3]/70 to-white",
-            // Only collapse brand header at md+ breakpoint
-            isCollapsed ? "p-5 justify-between gap-3 md:p-4 md:justify-center md:flex-col md:gap-2" : "p-5 justify-between gap-3"
+            "border-b border-[#EDE4E1] flex items-center shrink-0 transition-all",
+            isCollapsed
+              ? "px-5 py-4 justify-between gap-3 md:px-2 md:py-3.5 md:justify-center md:flex-col md:gap-2"
+              : "px-5 py-4 justify-between gap-3"
           )}
         >
-          {isCollapsed ? (
-            /* Collapsed Brand Header — only on desktop (md+) */
-            <>
-              {/* Mobile: always show full expanded brand even when desktop is collapsed */}
-              <div className="md:hidden flex items-center justify-between w-full min-w-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <Link
-                    href="/dashboard"
-                    className="relative w-10 h-12 shrink-0 drop-shadow-xs transition-transform hover:scale-105"
-                  >
-                    <Image
-                      src="/logo.png"
-                      alt="Refrigerator Logo"
-                      fill
-                      sizes="48px"
-                      className="object-contain"
-                      priority
-                    />
-                  </Link>
-                  <div className="min-w-0">
-                    <div className="font-impact text-xl text-[#231817] tracking-wider flex items-center gap-1.5 leading-none">
-                      <span>REFRIGERATOR</span>
-                      <span className="text-[9px] font-sans font-extrabold px-1.5 py-0.5 rounded-full bg-[#FF644E] text-white tracking-normal">
-                        PRO
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[#786665] font-semibold mt-1 truncate">
-                      Super Admin
-                    </div>
-                  </div>
-                </div>
+          {/* Brand lockup — always expanded on mobile; icon-only on desktop when collapsed */}
+          <div className={cn("flex items-center gap-3 min-w-0", isCollapsed && "md:justify-center")}>
+            <Link
+              href="/dashboard"
+              onClick={effectiveOnClose}
+              className={cn(
+                "relative shrink-0 transition-transform hover:scale-105",
+                isCollapsed ? "w-9 h-11 md:w-8 md:h-9" : "w-9 h-11"
+              )}
+              title="Refrigerator Pictures Admin"
+            >
+              <Image
+                src="/logo.png"
+                alt="Refrigerator Logo"
+                fill
+                sizes="44px"
+                className="object-contain"
+                priority
+              />
+            </Link>
 
-                {/* Mobile close button (X) */}
-                <button
-                  type="button"
-                  onClick={effectiveOnClose}
-                  className="p-2 rounded-xl text-[#786665] hover:text-[#FF644E] hover:bg-[#FFF0ED] border border-transparent hover:border-[#FFD5CC] transition-all cursor-pointer shrink-0"
-                  title="Close Sidebar"
-                  aria-label="Close Sidebar"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+            <div className={cn("min-w-0", isCollapsed && "md:hidden")}>
+              <div className="font-impact text-[19px] text-[#231817] tracking-wider leading-none">
+                REFRIGERATOR
               </div>
+              <div className="text-[11px] text-[#786665] font-medium mt-1 truncate">
+                Super Admin
+              </div>
+            </div>
+          </div>
 
-              {/* Desktop collapsed: just icon + expand button */}
-              <div className="hidden md:flex flex-col items-center gap-2">
-                <Link
-                  href="/dashboard"
-                  className="relative w-8 h-10 shrink-0 drop-shadow-xs transition-transform hover:scale-105"
-                  title="Refrigerator Pictures Admin"
-                >
-                  <Image
-                    src="/logo.png"
-                    alt="Refrigerator Logo"
-                    fill
-                    sizes="32px"
-                    className="object-contain"
-                    priority
-                  />
-                </Link>
-                <button
-                  type="button"
-                  onClick={toggleCollapsed}
-                  className="p-1.5 rounded-xl text-[#786665] hover:text-[#FF644E] hover:bg-[#FFF0ED] border border-transparent hover:border-[#FFD5CC] transition-all cursor-pointer"
-                  title="Expand Sidebar"
-                  aria-label="Expand Sidebar"
-                >
-                  <PanelLeftOpen className="w-4 h-4" />
-                </button>
-              </div>
-            </>
-          ) : (
-            /* Expanded Brand Header */
-            <>
-              <div className="flex items-center gap-3 min-w-0">
-                <Link
-                  href="/dashboard"
-                  className="relative w-10 h-12 shrink-0 drop-shadow-xs transition-transform hover:scale-105"
-                >
-                  <Image
-                    src="/logo.png"
-                    alt="Refrigerator Logo"
-                    fill
-                    sizes="48px"
-                    className="object-contain"
-                    priority
-                  />
-                </Link>
-                <div className="min-w-0">
-                  <div className="font-impact text-xl text-[#231817] tracking-wider flex items-center gap-1.5 leading-none">
-                    <span>REFRIGERATOR</span>
-                    <span className="text-[9px] font-sans font-extrabold px-1.5 py-0.5 rounded-full bg-[#FF644E] text-white tracking-normal">
-                      PRO
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#786665] font-semibold mt-1 truncate">
-                    Super Admin
-                  </div>
-                </div>
-              </div>
+          {/* Desktop collapse / expand toggle */}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className="hidden md:flex p-1.5 rounded-lg text-[#9A8785] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer shrink-0"
+            title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+            aria-label={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+          >
+            {isCollapsed ? (
+              <PanelLeftOpen className="w-4 h-4" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4" />
+            )}
+          </button>
 
-              {/* Collapse Button — desktop only */}
-              <button
-                type="button"
-                onClick={toggleCollapsed}
-                className="hidden md:flex p-2 rounded-xl text-[#786665] hover:text-[#FF644E] hover:bg-[#FFF0ED] border border-transparent hover:border-[#FFD5CC] transition-all cursor-pointer shrink-0"
-                title="Collapse Sidebar"
-                aria-label="Collapse Sidebar"
-              >
-                <PanelLeftClose className="w-4 h-4" />
-              </button>
-              {/* Mobile: close button (X) */}
-              <button
-                type="button"
-                onClick={effectiveOnClose}
-                className="md:hidden p-2 rounded-xl text-[#786665] hover:text-[#FF644E] hover:bg-[#FFF0ED] border border-transparent hover:border-[#FFD5CC] transition-all cursor-pointer shrink-0"
-                title="Close Sidebar"
-                aria-label="Close Sidebar"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </>
-          )}
+          {/* Mobile close button (X) */}
+          <button
+            type="button"
+            onClick={effectiveOnClose}
+            className="md:hidden p-1.5 rounded-lg text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer shrink-0"
+            title="Close Sidebar"
+            aria-label="Close Sidebar"
+          >
+            <X className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Navigation Links */}
         <nav
           className={cn(
-            "flex-1 overflow-y-auto overflow-x-hidden space-y-5",
-            // On mobile always expanded padding; on desktop respect collapse
-            isCollapsed ? "p-4 md:p-2" : "p-4"
+            "flex-1 overflow-y-auto overflow-x-hidden",
+            isCollapsed ? "px-3 py-4 md:px-2.5 md:py-4 space-y-5 md:space-y-2" : "px-3 py-4 space-y-5"
           )}
         >
           {navSections.map((section, sIdx) => (
-            <div key={sIdx} className="space-y-1">
-              {/* Section Header (Expanded Only) */}
-              {!isCollapsed && (
-                <div className="px-3 py-1 text-[10px] font-extrabold uppercase tracking-widest text-[#9A8785]">
-                  {section.title}
-                </div>
+            <div key={section.title} className="space-y-1">
+              {/* Divider between groups in desktop collapsed mode */}
+              {isCollapsed && sIdx > 0 && (
+                <div className="hidden md:block w-6 h-px bg-[#EDE4E1] mx-auto my-2.5" />
               )}
+
+              {/* Section Header (expanded, and always on mobile) */}
+              <div
+                className={cn(
+                  "px-3 pb-1 text-[11px] font-semibold text-[#9A8785] tracking-wide",
+                  isCollapsed && "md:hidden"
+                )}
+              >
+                {section.title}
+              </div>
 
               {section.items.map((item) => {
                 const isActive =
@@ -290,8 +229,6 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                     ? pathname === '/dashboard'
                     : pathname.startsWith(item.href);
                 const Icon = item.icon;
-                // On mobile, sidebar is always expanded; on desktop respect isCollapsed
-                const showCollapsed = isCollapsed;
 
                 return (
                   <div key={item.href} className="relative group">
@@ -299,75 +236,73 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                       href={item.href}
                       onClick={effectiveOnClose}
                       className={cn(
-                        "flex items-center rounded-2xl transition-all duration-200 cursor-pointer relative",
-                        showCollapsed
-                          ? "md:w-12 md:h-12 md:mx-auto md:justify-center justify-between px-3.5 py-2.5 text-xs font-semibold"
-                          : "justify-between px-3.5 py-2.5 text-xs font-semibold",
+                        "relative flex items-center rounded-xl transition-colors duration-150 cursor-pointer",
+                        isCollapsed
+                          ? "h-10 px-3 justify-between text-[13px] md:w-10 md:h-10 md:mx-auto md:px-0 md:justify-center"
+                          : "h-10 px-3 justify-between text-[13px]",
                         isActive
-                          ? showCollapsed
-                            ? "bg-[#FFF0ED] text-[#E03A22] border border-[#FFD5CC]/80 shadow-xs font-bold md:bg-[#FF644E] md:text-white md:shadow-md md:shadow-[#FF644E]/25 md:border-transparent"
-                            : "bg-[#FFF0ED] text-[#E03A22] border border-[#FFD5CC]/80 shadow-xs font-bold"
-                          : "text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5]"
+                          ? "bg-[#FFF3F0] text-[#D93D26] font-semibold"
+                          : "text-[#5E4E4C] hover:text-[#231817] hover:bg-[#FAF7F5] font-medium"
                       )}
                     >
-                      <div className={cn("flex items-center", showCollapsed ? "md:justify-center gap-3" : "gap-3")}>
-                        <div
+                      {/* Subtle left accent bar on active item (expanded / mobile) */}
+                      {isActive && (
+                        <span
                           className={cn(
-                            "rounded-xl transition-colors",
-                            showCollapsed
-                              ? cn(
-                                  "p-1.5",
-                                  isActive
-                                    ? "bg-[#FF644E] text-white md:bg-transparent md:p-0"
-                                    : "text-[#786665] group-hover:text-[#231817] group-hover:bg-[#EDE4E1]/50"
-                                )
-                              : cn(
-                                  "p-1.5",
-                                  isActive
-                                    ? "bg-[#FF644E] text-white"
-                                    : "text-[#786665] group-hover:text-[#231817] group-hover:bg-[#EDE4E1]/50"
-                                )
+                            "absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF644E]",
+                            isCollapsed && "md:hidden"
                           )}
-                        >
-                          <Icon className={cn("w-4 h-4 shrink-0", showCollapsed && isActive && "md:text-white")} />
-                        </div>
-                        {/* Always show label on mobile; hide on desktop when collapsed */}
-                        <span className={cn("truncate", showCollapsed && "md:hidden")}>{item.label}</span>
+                        />
+                      )}
+
+                      <div className={cn("flex items-center min-w-0", isCollapsed ? "gap-3 md:gap-0" : "gap-3")}>
+                        <Icon
+                          className={cn(
+                            "w-[18px] h-[18px] shrink-0 transition-colors",
+                            isActive
+                              ? "text-[#FF644E]"
+                              : "text-[#8C7A78] group-hover:text-[#231817]"
+                          )}
+                        />
+                        <span className={cn("truncate", isCollapsed && "md:hidden")}>
+                          {item.label}
+                        </span>
                       </div>
 
-                      {/* Badge: always visible in expanded; hidden on desktop collapsed */}
+                      {/* Badge: expanded & mobile */}
                       {item.badge !== undefined && (
-                        <span className={cn(
-                          "px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#FF644E] text-white shadow-xs shrink-0",
-                          showCollapsed && "md:hidden"
-                        )}>
+                        <span
+                          className={cn(
+                            "min-w-[20px] h-5 px-1.5 rounded-md text-[11px] font-semibold flex items-center justify-center shrink-0",
+                            isActive
+                              ? "bg-[#FF644E] text-white"
+                              : "bg-[#FFE8E4] text-[#D93D26]",
+                            isCollapsed && "md:hidden"
+                          )}
+                        >
                           {item.badge}
                         </span>
                       )}
 
-                      {/* Badge Dot in Desktop Collapsed Mode only */}
-                      {showCollapsed && item.badge !== undefined && (
+                      {/* Badge Dot in Desktop Collapsed Mode */}
+                      {isCollapsed && item.badge !== undefined && (
                         <span
-                          className={cn(
-                            "hidden md:block absolute top-2 right-2 w-2 h-2 rounded-full",
-                            isActive ? "bg-white ring-2 ring-[#FF644E]" : "bg-[#FF644E] ring-2 ring-white"
-                          )}
+                          className="hidden md:block absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#FF644E] ring-2 ring-white"
                         />
                       )}
                     </Link>
 
                     {/* Floating Tooltip in Desktop Collapsed Mode */}
-                    {showCollapsed && (
-                      <div className="hidden md:block absolute left-full top-1/2 -translate-y-1/2 ml-3 px-3 py-1.5 bg-[#231817] text-white text-xs font-semibold rounded-xl shadow-xl pointer-events-none whitespace-nowrap z-50 opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all">
-                        <div className="flex items-center gap-1.5">
+                    {isCollapsed && (
+                      <div className="hidden md:block absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-[#231817] text-white text-xs font-medium rounded-lg shadow-lg pointer-events-none whitespace-nowrap z-50 opacity-0 group-hover:opacity-100 -translate-x-1 group-hover:translate-x-0 transition-all">
+                        <div className="flex items-center gap-2">
                           <span>{item.label}</span>
                           {item.badge !== undefined && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-[#FF644E] text-white font-bold">
+                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-[#FF644E] text-white font-semibold leading-none">
                               {item.badge}
                             </span>
                           )}
                         </div>
-                        {/* Caret pointing left */}
                         <div className="absolute right-full top-1/2 -translate-y-1/2 border-4 border-transparent border-r-[#231817]" />
                       </div>
                     )}
@@ -378,27 +313,11 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
           ))}
         </nav>
 
-        {/* Refrigerator Magnet Motif Card (Expanded, and always on mobile) */}
-        <div className={cn(isCollapsed && "hidden md:hidden")}>
-          {(!isCollapsed) && (
-            <div className="p-3.5 mx-4 mb-3 rounded-2xl bg-gradient-to-br from-[#FFF5F3] to-[#FEF7EC] border border-[#FFD5CC] shadow-xs">
-              <div className="flex items-center gap-2 mb-1">
-                <Activity className="w-3.5 h-3.5 text-[#F5A623]" />
-                <span className="text-xs font-bold text-[#231817]">Fridge Social Sync</span>
-              </div>
-              <p className="text-[11px] text-[#786665] leading-relaxed">
-                Moderation &amp; broadcasts sync to user refrigerators in real time.
-              </p>
-            </div>
-          )}
-        </div>
-
         {/* Bottom User Profile Section */}
         <div
           className={cn(
-            "border-t border-[#EDE4E1] bg-white transition-all",
-            // Desktop collapsed: center the avatar; mobile: always full padding
-            isCollapsed ? "p-4 md:p-3 md:flex md:justify-center" : "p-4"
+            "border-t border-[#EDE4E1] bg-white shrink-0",
+            isCollapsed ? "p-3 md:flex md:justify-center" : "p-3"
           )}
         >
           <DropdownMenu>
@@ -406,42 +325,44 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
               <button
                 type="button"
                 className={cn(
-                  "rounded-2xl transition-all cursor-pointer text-left outline-none group border border-[#EDE4E1] hover:border-[#FFD5CC] hover:bg-[#FFF0ED]",
-                  // Mobile: always full-width. Desktop: respect collapse
+                  "rounded-xl transition-colors cursor-pointer text-left outline-none group hover:bg-[#FAF7F5]",
                   isCollapsed
-                    ? "w-full flex items-center justify-between gap-3 p-2.5 bg-[#FAF7F5] md:w-12 md:h-12 md:justify-center md:p-0"
-                    : "w-full flex items-center justify-between gap-3 p-2.5 bg-[#FAF7F5]"
+                    ? "w-full flex items-center justify-between gap-2.5 p-2 md:w-10 md:h-10 md:justify-center md:p-0"
+                    : "w-full flex items-center justify-between gap-2.5 p-2"
                 )}
                 title={isCollapsed ? `Superadmin (${admin?.email || 'admin'})` : undefined}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative w-9 h-9 rounded-full bg-gradient-to-tr from-[#FF7565] to-[#F5A623] flex items-center justify-center text-white font-bold text-xs shrink-0 shadow-xs">
+                  <div className="relative w-8 h-8 rounded-full bg-[#FFE8E4] border border-[#FFD5CC] flex items-center justify-center text-[#D93D26] font-bold text-xs shrink-0">
                     SA
-                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
                   </div>
-                  {/* Always show email on mobile; hide on desktop when collapsed */}
                   <div className={cn("min-w-0", isCollapsed && "md:hidden")}>
-                    <div className="text-xs font-bold text-[#231817] truncate">
+                    <div className="text-xs font-semibold text-[#231817] truncate">
                       {admin?.email || 'admin@refrigeratorapp.com'}
                     </div>
-                    <div className="text-[10px] text-[#786665] font-semibold flex items-center gap-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <div className="text-[11px] text-[#786665] font-medium truncate">
                       Superadmin
                     </div>
                   </div>
                 </div>
-                <MoreVertical className={cn("w-4 h-4 text-[#786665] group-hover:text-[#231817] shrink-0", isCollapsed && "md:hidden")} />
+                <ChevronsUpDown
+                  className={cn(
+                    "w-4 h-4 text-[#9A8785] group-hover:text-[#231817] shrink-0 transition-colors",
+                    isCollapsed && "md:hidden"
+                  )}
+                />
               </button>
             </DropdownMenuTrigger>
 
             <DropdownMenuContent
               side={isCollapsed ? "right" : "top"}
               align={isCollapsed ? "end" : "start"}
-              className="w-64 z-50 bg-white border border-[#EDE4E1] shadow-xl rounded-2xl"
+              className="w-64 z-50 bg-white border border-[#EDE4E1] shadow-xl rounded-xl"
             >
               <DropdownMenuLabel>
-                <div className="font-bold text-[#231817] truncate">{admin?.email}</div>
-                <div className="text-[10px] text-[#786665] font-normal">Super Admin</div>
+                <div className="font-semibold text-[#231817] truncate">{admin?.email}</div>
+                <div className="text-[11px] text-[#786665] font-normal">Super Admin</div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
