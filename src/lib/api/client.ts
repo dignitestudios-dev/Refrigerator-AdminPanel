@@ -35,7 +35,7 @@ import {
 } from '@/types/api';
 
 // Base URL without trailing slash
-const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://3.19.40.79:3005';
+const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || "https://api.staging.refrigeratorpics.com";
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
 export const apiClient = axios.create({
