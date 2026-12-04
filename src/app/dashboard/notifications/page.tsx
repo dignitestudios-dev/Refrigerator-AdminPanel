@@ -7,31 +7,36 @@ import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Bell,
+  Plus,
   Send,
-  Calendar,
+  Clock,
+  FileText,
   XCircle,
   Trash2,
-  Plus,
-  Users,
   Eye,
-  Clock,
+  MoreHorizontal,
+  Users,
+  CalendarClock,
   Loader2,
-  RotateCcw,
+  X,
+  Pencil,
+  AlertTriangle,
+  Search,
+  BarChart3,
 } from 'lucide-react';
-import { notificationsApi } from '@/lib/api/client';
-import { AdminNotification, NotificationStatus, Audience } from '@/types/api';
+import { notificationsApi, usersApi } from '@/lib/api/client';
+import { AdminNotification, Audience, NotificationStatus, UserStub } from '@/types/api';
 import { Header } from '@/components/layout/header';
 import { DataTable, Column } from '@/components/common/data-table';
 import { Badge } from '@/components/common/badge';
 import { Modal } from '@/components/common/modal';
 import { ConfirmationModal } from '@/components/common/confirmation-modal';
+import { DetailSkeleton } from '@/components/common/skeleton';
 import { useToast } from '@/lib/context/toast-context';
-import { formatDateTimeWithTz, cn } from '@/lib/utils';
-import {
-  notificationSchema,
-  NotificationFormData,
-} from '@/lib/validations/notification-schema';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { formatDateTimeWithTz, capitalize, cn } from '@/lib/utils';
+import { notificationSchema, NotificationFormData } from '@/lib/validations/notification-schema';
+import { DateTimePicker } from '@/components/ui/date-time-picker';
 import {
   Select,
   SelectTrigger,
@@ -39,7 +44,6 @@ import {
   SelectContent,
   SelectItem,
 } from '@/components/ui/select';
-import { DateTimePicker } from '@/components/ui/date-time-picker';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -47,31 +51,138 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { MoreVertical } from 'lucide-react';
+
+function CustomUsersPicker({
+  selectedUsers,
+  onChange,
+}: {
+  selectedUsers: UserStub[];
+  onChange: (next: UserStub[]) => void;
+}) {
+  const [userSearch, setUserSearch] = useState('');
+  const debouncedUserSearch = useDebounce(userSearch, 300);
+
+  const { data: usersData, isLoading } = useQuery({
+    queryKey: ['notifUserPicker', debouncedUserSearch],
+    queryFn: () =>
+      usersApi.getUsers({
+        page: 1,
+        limit: 8,
+        search: debouncedUserSearch || undefined,
+        isDeactivatedByAdmin: 'false',
+      }),
+  });
+
+  const selectedIds = new Set(selectedUsers.map((u) => u._id));
+
+  const toggleUser = (u: UserStub) => {
+    if (selectedIds.has(u._id)) {
+      onChange(selectedUsers.filter((s) => s._id !== u._id));
+    } else {
+      onChange([...selectedUsers, u]);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5 p-3.5 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-bold text-[#231817]">
+          Select Custom Recipients ({selectedUsers.length} selected)
+        </span>
+      </div>
+
+      {selectedUsers.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {selectedUsers.map((u) => (
+            <span
+              key={u._id}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#FFD5CC] text-[11px] font-semibold text-[#231817]"
+            >
+              <span>{u.name || `@${u.username || 'user'}`}</span>
+              <button
+                type="button"
+                onClick={() => toggleUser(u)}
+                className="text-[#9A8785] hover:text-rose-600 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+
+      <div className="relative">
+        <Search className="w-3.5 h-3.5 text-[#9A8785] absolute left-3 top-1/2 -translate-y-1/2" />
+        <input
+          type="text"
+          value={userSearch}
+          onChange={(e) => setUserSearch(e.target.value)}
+          placeholder="Search users by name, username, or email..."
+          className="w-full pl-8 pr-3 py-2 rounded-xl bg-white border border-[#EDE4E1] text-xs text-[#231817] focus:outline-none focus:border-[#FF644E]"
+        />
+      </div>
+
+      <div className="max-h-36 overflow-y-auto space-y-1">
+        {isLoading ? (
+          <p className="text-[11px] text-[#786665] py-2 text-center">Searching users...</p>
+        ) : usersData?.users && usersData.users.length > 0 ? (
+          usersData.users.map((u) => {
+            const isSelected = selectedIds.has(u._id);
+            return (
+              <button
+                key={u._id}
+                type="button"
+                onClick={() =>
+                  toggleUser({
+                    _id: u._id,
+                    name: u.name,
+                    username: u.username,
+                    profilePicture: u.profilePicture,
+                  })
+                }
+                className={cn(
+                  'w-full px-3 py-1.5 rounded-xl text-left text-xs flex items-center justify-between transition-colors cursor-pointer',
+                  isSelected
+                    ? 'bg-[#FFF3F0] text-[#D93D26] font-semibold'
+                    : 'bg-white hover:bg-[#FFF8F6] text-[#231817]'
+                )}
+              >
+                <span className="truncate">
+                  {u.name || u.email} <span className="text-[#786665]">(@{u.username || 'user'})</span>
+                </span>
+                <span className="text-[10px] font-bold shrink-0 ml-2">
+                  {isSelected ? 'Selected' : 'Add'}
+                </span>
+              </button>
+            );
+          })
+        ) : (
+          <p className="text-[11px] text-[#9A8785] py-2 text-center">No matching users.</p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function NotificationsPageContent() {
   const queryClient = useQueryClient();
   const { success, error: toastError } = useToast();
 
-  // Filters & Pagination state
+  // Pagination, Filters & Sorting
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const limit = 10;
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
+  const [statusFilter, setStatusFilter] = useState<'all' | NotificationStatus>('all');
+  const [audienceFilter, setAudienceFilter] = useState<'all' | Audience>('all');
+  const [sortBy, setSortBy] = useState<'createdAt' | 'scheduledAt'>('createdAt');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
-  // Reset page to 1 whenever debounced search term changes
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch]);
 
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [audienceFilter, setAudienceFilter] = useState<string>('all');
-
-  const hasActiveFilters = Boolean(
-    search ||
-    statusFilter !== 'all' ||
-    audienceFilter !== 'all'
-  );
+  const hasActiveFilters = search !== '' || statusFilter !== 'all' || audienceFilter !== 'all';
 
   const handleClearFilters = () => {
     setSearch('');
@@ -80,17 +191,31 @@ function NotificationsPageContent() {
     setPage(1);
   };
 
-  // Detail Modal state
-  const [selectedNotif, setSelectedNotif] = useState<AdminNotification | null>(null);
+  const handleSort = (key: string) => {
+    const validKey = key === 'scheduledAt' ? 'scheduledAt' : 'createdAt';
+    if (sortBy === validKey) {
+      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortBy(validKey);
+      setSortOrder('desc');
+    }
+    setPage(1);
+  };
 
-  // Create Modal state
+  // Modals
+  const [selectedNotifId, setSelectedNotifId] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [selectedCustomUsers, setSelectedCustomUsers] = useState<UserStub[]>([]);
+  const [draftAudienceNone, setDraftAudienceNone] = useState(false);
 
-  // Cancel & Delete Modal state
+  const [sendDraftTarget, setSendDraftTarget] = useState<AdminNotification | null>(null);
+  const [sendDraftMode, setSendDraftMode] = useState<'now' | 'schedule'>('now');
+  const [sendDraftDateTime, setSendDraftDateTime] = useState('');
+
   const [notifToCancel, setNotifToCancel] = useState<AdminNotification | null>(null);
   const [notifToDelete, setNotifToDelete] = useState<AdminNotification | null>(null);
 
-  // React Hook Form for Broadcast Notification
   const {
     register,
     handleSubmit,
@@ -102,213 +227,383 @@ function NotificationsPageContent() {
   } = useForm<NotificationFormData>({
     resolver: zodResolver(notificationSchema),
     defaultValues: {
-      createMode: 'now',
       title: '',
       description: '',
       targetAudience: 'active_users',
+      createMode: 'now',
       scheduledDateTime: '',
     },
   });
 
   const createMode = watch('createMode');
+  const targetAudience = watch('targetAudience');
   const titleValue = watch('title') || '';
   const descValue = watch('description') || '';
 
-  // Fetch Notifications List
-  const { data: notificationsData, isLoading } = useQuery({
-    queryKey: ['notificationsList', page, limit, debouncedSearch, statusFilter, audienceFilter],
+  const {
+    data: notificationsData,
+    isLoading,
+    isError,
+    error: listError,
+    refetch,
+  } = useQuery({
+    queryKey: ['notificationsList', page, limit, debouncedSearch, statusFilter, audienceFilter, sortBy, sortOrder],
     queryFn: () =>
       notificationsApi.getNotifications({
         page,
         limit,
-        search: debouncedSearch,
-        status: statusFilter !== 'all' ? (statusFilter as NotificationStatus) : undefined,
-        targetAudience: audienceFilter !== 'all' ? (audienceFilter as Audience) : undefined,
+        search: debouncedSearch || undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        targetAudience: audienceFilter !== 'all' ? audienceFilter : undefined,
+        sortBy,
+        sortOrder,
       }),
   });
 
-  // Create Mutation
+  const {
+    data: notifDetail,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    refetch: refetchDetail,
+  } = useQuery({
+    queryKey: ['notificationDetail', selectedNotifId],
+    queryFn: () => notificationsApi.getNotificationDetail(selectedNotifId!),
+    enabled: !!selectedNotifId,
+  });
+
+  // Open Edit Draft Modal by fetching detail first for customUsersInfo
+  const openEditDraft = async (n: AdminNotification) => {
+    try {
+      const detail = await notificationsApi.getNotificationDetail(n._id);
+      setEditingDraftId(detail._id);
+      reset({
+        title: detail.title,
+        description: detail.description,
+        targetAudience: detail.targetAudience || 'active_users',
+        createMode: 'draft',
+        scheduledDateTime: '',
+      });
+      setDraftAudienceNone(detail.targetAudience === null);
+      setSelectedCustomUsers(detail.customUsersInfo || []);
+      setIsCreateOpen(true);
+    } catch {
+      toastError('Unable to load draft details for editing.');
+    }
+  };
+
+  const openCreateNew = () => {
+    setEditingDraftId(null);
+    setDraftAudienceNone(false);
+    setSelectedCustomUsers([]);
+    reset({
+      title: '',
+      description: '',
+      targetAudience: 'active_users',
+      createMode: 'now',
+      scheduledDateTime: '',
+    });
+    setIsCreateOpen(true);
+  };
+
   const createMutation = useMutation({
-    mutationFn: (body: {
-      title: string;
-      description: string;
-      targetAudience?: Audience;
-      scheduledAt?: string;
-      saveAsDraft?: boolean;
-    }) => notificationsApi.createNotification(body),
+    mutationFn: notificationsApi.createNotification,
     onSuccess: (res) => {
       success(res.message || 'Notification processed successfully');
-      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
       setIsCreateOpen(false);
+      setSelectedCustomUsers([]);
       reset();
+      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
     },
     onError: (err: unknown) => {
+      const axiosErr = err as { response?: { data?: { message?: string; error?: { message: string }[] } } };
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        axiosErr?.response?.data?.error?.[0]?.message ||
+        axiosErr?.response?.data?.message ||
         'Failed to create notification';
       toastError(msg);
     },
   });
 
-  // Cancel Mutation
+  const updateDraftMutation = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: Parameters<typeof notificationsApi.updateDraft>[1] }) =>
+      notificationsApi.updateDraft(id, body),
+    onSuccess: (res) => {
+      success(res.message || 'Draft updated');
+      setIsCreateOpen(false);
+      setEditingDraftId(null);
+      setSelectedCustomUsers([]);
+      reset();
+      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
+      queryClient.invalidateQueries({ queryKey: ['notificationDetail'] });
+    },
+    onError: (err: unknown) => {
+      const axiosErr = err as { response?: { data?: { message?: string; error?: { message: string }[] } } };
+      const msg =
+        axiosErr?.response?.data?.error?.[0]?.message ||
+        axiosErr?.response?.data?.message ||
+        'Failed to update draft';
+      toastError(msg);
+    },
+  });
+
+  const sendDraftMutation = useMutation({
+    mutationFn: ({ id, scheduledAt }: { id: string; scheduledAt?: string }) =>
+      notificationsApi.sendDraft(id, scheduledAt ? { scheduledAt } : undefined),
+    onSuccess: (res) => {
+      success(res.message || 'Notification sent');
+      setSendDraftTarget(null);
+      setSendDraftDateTime('');
+      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
+      queryClient.invalidateQueries({ queryKey: ['notificationDetail'] });
+    },
+    onError: (err: unknown) => {
+      const axiosErr = err as {
+        response?: { status?: number; data?: { message?: string; error?: { message: string }[] } };
+      };
+      const msg =
+        axiosErr?.response?.data?.error?.[0]?.message ||
+        axiosErr?.response?.data?.message ||
+        'Failed to send draft';
+      toastError(msg);
+      if (axiosErr?.response?.status === 400) {
+        queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
+      }
+    },
+  });
+
   const cancelMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.cancelNotification(id),
     onSuccess: (res) => {
       success(res.message || 'Scheduled notification cancelled');
-      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
       setNotifToCancel(null);
+      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
+      queryClient.invalidateQueries({ queryKey: ['notificationDetail'] });
     },
     onError: (err: unknown) => {
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Failed to cancel notification';
       toastError(msg);
     },
   });
 
-  // Delete Draft Mutation
   const deleteDraftMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.deleteDraft(id),
     onSuccess: (res) => {
       success(res.message || 'Draft deleted');
-      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
       setNotifToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ['notificationsList'] });
     },
     onError: (err: unknown) => {
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Failed to delete draft';
       toastError(msg);
     },
   });
 
   const onSubmitBroadcast = (formData: NotificationFormData) => {
+    const trimmedTitle = formData.title.trim();
+    const trimmedDesc = formData.description.trim();
+
+    if (editingDraftId) {
+      const audienceVal: Audience | null = draftAudienceNone ? null : (formData.targetAudience ?? null);
+      if (audienceVal === 'custom' && selectedCustomUsers.length === 0) {
+        toastError('Please select at least one recipient for a custom audience.');
+        return;
+      }
+      updateDraftMutation.mutate({
+        id: editingDraftId,
+        body: {
+          title: trimmedTitle,
+          description: trimmedDesc,
+          targetAudience: audienceVal,
+          ...(audienceVal === 'custom' ? { customUsers: selectedCustomUsers.map((u) => u._id) } : {}),
+        },
+      });
+      return;
+    }
+
     if (formData.createMode === 'draft') {
       createMutation.mutate({
-        title: formData.title,
-        description: formData.description,
+        title: trimmedTitle,
+        description: trimmedDesc,
         saveAsDraft: true,
+        ...(!draftAudienceNone && formData.targetAudience
+          ? {
+              targetAudience: formData.targetAudience,
+              ...(formData.targetAudience === 'custom' && selectedCustomUsers.length > 0
+                ? { customUsers: selectedCustomUsers.map((u) => u._id) }
+                : {}),
+            }
+          : {}),
       });
       return;
     }
+
+    if (formData.targetAudience === 'custom' && selectedCustomUsers.length === 0) {
+      toastError('Please select at least one recipient for a custom audience.');
+      return;
+    }
+
+    const customIds =
+      formData.targetAudience === 'custom' ? selectedCustomUsers.map((u) => u._id) : undefined;
 
     if (formData.createMode === 'schedule') {
-      const dateObj = new Date(formData.scheduledDateTime!);
-      const isoUtc = dateObj.toISOString();
+      const localDate = new Date(formData.scheduledDateTime!);
+      const isoUtc = localDate.toISOString();
       createMutation.mutate({
-        title: formData.title,
-        description: formData.description,
+        title: trimmedTitle,
+        description: trimmedDesc,
         targetAudience: formData.targetAudience,
+        customUsers: customIds,
         scheduledAt: isoUtc,
       });
-      return;
+    } else {
+      createMutation.mutate({
+        title: trimmedTitle,
+        description: trimmedDesc,
+        targetAudience: formData.targetAudience,
+        customUsers: customIds,
+      });
     }
-
-    // Send now
-    createMutation.mutate({
-      title: formData.title,
-      description: formData.description,
-      targetAudience: formData.targetAudience,
-    });
   };
 
-  // Columns definition
+  const handleConfirmSendDraft = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sendDraftTarget) return;
+    if (sendDraftMode === 'schedule') {
+      if (!sendDraftDateTime) {
+        toastError('Please pick a future date and time.');
+        return;
+      }
+      const d = new Date(sendDraftDateTime);
+      if (isNaN(d.getTime()) || d.getTime() <= Date.now()) {
+        toastError('Scheduled time must be in the future.');
+        return;
+      }
+      sendDraftMutation.mutate({ id: sendDraftTarget._id, scheduledAt: d.toISOString() });
+    } else {
+      sendDraftMutation.mutate({ id: sendDraftTarget._id });
+    }
+  };
+
   const columns: Column<AdminNotification>[] = [
     {
-      header: 'Notification Content',
-      className: 'min-w-[260px] max-w-[460px]',
-      headerClassName: 'whitespace-nowrap',
+      header: 'Broadcast Message',
       render: (n) => (
-        <div className="space-y-1">
-          <div className="font-bold text-sm text-[#231817] flex items-center gap-2">
-            <span className="break-words">{n.title}</span>
-          </div>
-          <p className="text-xs text-[#786665] line-clamp-2 leading-relaxed break-all">
-            {n.description}
-          </p>
+        <div className="max-w-md space-y-1">
+          <div className="font-bold text-xs text-[#231817] truncate">{n.title}</div>
+          <p className="text-xs text-[#786665] line-clamp-1">{n.description}</p>
         </div>
       ),
     },
     {
       header: 'Audience',
-      className: 'whitespace-nowrap w-[160px]',
-      headerClassName: 'whitespace-nowrap',
+      render: (n) => (
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#786665]">
+          <Users className="w-3.5 h-3.5 text-[#FF644E]" />
+          <span>
+            {n.targetAudience === 'active_users'
+              ? 'Active Users'
+              : n.targetAudience === 'custom'
+                ? 'Custom'
+                : 'Unset (Draft)'}
+          </span>
+        </div>
+      ),
+    },
+    {
+      header: 'Status',
+      render: (n) => <Badge variant={n.status}>{capitalize(n.status)}</Badge>,
+    },
+    {
+      header: 'Timing',
+      sortable: true,
+      sortKey: 'scheduledAt',
       render: (n) => {
-        if (!n.targetAudience) return <span className="text-xs text-[#9A8785] whitespace-nowrap">None (Draft)</span>;
-        if (n.targetAudience === 'active_users') {
+        if (n.status === 'sent' && n.sentAt) {
           return (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FAF7F5] border border-[#EDE4E1] text-[#231817] whitespace-nowrap">
-              <Users className="w-3.5 h-3.5 text-[#FF644E] shrink-0" />
-              Active Users
-            </span>
+            <div className="text-[11px] text-[#786665] whitespace-nowrap">
+              <span className="font-semibold text-emerald-700 block">Sent:</span>
+              {formatDateTimeWithTz(n.sentAt)}
+            </div>
+          );
+        }
+        if (n.status === 'scheduled' && n.scheduledAt) {
+          return (
+            <div className="text-[11px] text-[#786665] whitespace-nowrap">
+              <span className="font-semibold text-amber-700 block">Scheduled:</span>
+              {formatDateTimeWithTz(n.scheduledAt)}
+            </div>
           );
         }
         return (
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FAF7F5] border border-[#EDE4E1] text-[#231817] whitespace-nowrap">
-            <Users className="w-3.5 h-3.5 text-[#F5A623] shrink-0" />
-            Custom Audience
+          <span className="text-[11px] text-[#9A8785] whitespace-nowrap">
+            {formatDateTimeWithTz(n.createdAt)}
           </span>
         );
       },
     },
     {
-      header: 'Status',
-      className: 'whitespace-nowrap w-[120px]',
-      headerClassName: 'whitespace-nowrap',
-      render: (n) => <Badge variant={n.status}>{n.status.toUpperCase()}</Badge>,
-    },
-    {
-      header: 'Timing',
-      className: 'whitespace-nowrap w-[170px]',
-      headerClassName: 'whitespace-nowrap',
-      render: (n) => {
-        if (n.status === 'sent') {
-          return (
-            <div className="text-xs text-[#786665] whitespace-nowrap">
-              <span className="font-semibold text-emerald-700 block">Sent</span>
-              <span>{formatDateTimeWithTz(n.sentAt)}</span>
-            </div>
-          );
-        }
-        if (n.status === 'scheduled') {
-          return (
-            <div className="text-xs text-[#786665] whitespace-nowrap">
-              <span className="font-semibold text-indigo-700 block">Scheduled</span>
-              <span>{formatDateTimeWithTz(n.scheduledAt)}</span>
-            </div>
-          );
-        }
-        return (
-          <div className="text-xs text-[#9A8785] whitespace-nowrap">
-            Created {formatDateTimeWithTz(n.createdAt)}
-          </div>
-        );
-      },
-    },
-    {
       header: 'Actions',
-      className: 'text-right whitespace-nowrap w-[80px]',
-      headerClassName: 'text-right whitespace-nowrap',
+      headerClassName: 'text-right',
+      className: 'text-right',
       render: (n) => (
-        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setSelectedNotif(n)}
+            type="button"
+            onClick={() => setSelectedNotifId(n._id)}
             className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer"
             title="View Details"
           >
             <Eye className="w-4 h-4" />
           </button>
 
-          {/* Action Dropdown Menu from Shadcn */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer outline-none">
-              <MoreVertical className="w-4 h-4" />
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setSelectedNotif(n)}>
-                <Eye className="w-4 h-4 mr-1 text-[#786665]" />
-                <span>View Details</span>
+              <DropdownMenuItem onClick={() => setSelectedNotifId(n._id)}>
+                <Eye className="w-4 h-4 mr-2" />
+                View Details
               </DropdownMenuItem>
+
+              {n.status === 'draft' && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => openEditDraft(n)}>
+                    <Pencil className="w-4 h-4 mr-2" />
+                    Edit Draft
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setSendDraftTarget(n);
+                      setSendDraftMode('now');
+                      setSendDraftDateTime('');
+                    }}
+                    className="text-emerald-700 focus:text-emerald-700"
+                  >
+                    <Send className="w-4 h-4 mr-2" />
+                    Send / Schedule Draft
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant="danger"
+                    onClick={() => setNotifToDelete(n)}
+                    className="text-rose-600 focus:text-rose-600"
+                  >
+                    <Trash2 className="w-4 h-4 mr-2" />
+                    Delete Draft
+                  </DropdownMenuItem>
+                </>
+              )}
 
               {n.status === 'scheduled' && (
                 <>
@@ -316,22 +611,10 @@ function NotificationsPageContent() {
                   <DropdownMenuItem
                     variant="danger"
                     onClick={() => setNotifToCancel(n)}
+                    className="text-rose-600 focus:text-rose-600"
                   >
-                    <XCircle className="w-4 h-4 mr-1 text-rose-600" />
-                    <span>Cancel Broadcast</span>
-                  </DropdownMenuItem>
-                </>
-              )}
-
-              {n.status === 'draft' && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="danger"
-                    onClick={() => setNotifToDelete(n)}
-                  >
-                    <Trash2 className="w-4 h-4 mr-1 text-rose-600" />
-                    <span>Delete Draft</span>
+                    <XCircle className="w-4 h-4 mr-2" />
+                    Cancel Broadcast
                   </DropdownMenuItem>
                 </>
               )}
@@ -342,46 +625,43 @@ function NotificationsPageContent() {
     },
   ];
 
+  const listErrorMsg =
+    (listError as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+    'Unable to load notifications.';
+
   return (
     <div className="flex-1 flex flex-col min-w-0">
       <Header
         title="Notification Broadcasts"
-        subtitle="Compose push announcements, schedule campaigns, and review in-app messaging delivery."
+        subtitle="Create, schedule, edit drafts, and monitor delivery of push & in-app announcements."
       />
 
       <main className="p-6 sm:p-8 space-y-6 max-w-7xl">
         <DataTable<AdminNotification>
           columns={columns}
           data={notificationsData?.notifications || []}
-          keyExtractor={(n) => n._id}
+          keyExtractor={(item) => item._id}
           isLoading={isLoading}
+          isError={isError}
+          errorMessage={listErrorMsg}
+          onRetry={() => refetch()}
           search={search}
           onSearchChange={setSearch}
           searchPlaceholder="Search title or description..."
-          actionSlot={
-            <button
-              onClick={() => {
-                reset();
-                setIsCreateOpen(true);
-              }}
-              className="px-5 py-2.5 rounded-full bg-[#FF644E] hover:bg-[#F04730] text-white text-xs font-bold shadow-md shadow-[#FF644E]/20 transition-all flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Compose Broadcast
-            </button>
-          }
+          sortBy={sortBy}
+          sortOrder={sortOrder}
+          onSort={handleSort}
           filterSlot={
             <>
-              {/* Status Filter */}
               <Select
                 value={statusFilter}
                 onValueChange={(val) => {
-                  setStatusFilter(val);
+                  setStatusFilter(val as 'all' | NotificationStatus);
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="w-[145px]">
-                  <SelectValue placeholder="All Statuses" />
+                <SelectTrigger className="w-36 h-10 bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                  <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
@@ -392,61 +672,98 @@ function NotificationsPageContent() {
                 </SelectContent>
               </Select>
 
-              {/* Audience Filter */}
               <Select
                 value={audienceFilter}
                 onValueChange={(val) => {
-                  setAudienceFilter(val);
+                  setAudienceFilter(val as 'all' | Audience);
                   setPage(1);
                 }}
               >
-                <SelectTrigger className="w-[155px]">
-                  <SelectValue placeholder="All Audiences" />
+                <SelectTrigger className="w-36 h-10 bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                  <SelectValue placeholder="Audience" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Audiences</SelectItem>
                   <SelectItem value="active_users">Active Users</SelectItem>
-                  <SelectItem value="custom">Custom Recipients</SelectItem>
+                  <SelectItem value="custom">Custom Users</SelectItem>
                 </SelectContent>
               </Select>
 
-              {/* Clear All Filters Button */}
+              <Select
+                value={`${sortBy}:${sortOrder}`}
+                onValueChange={(val) => {
+                  const [sb, so] = val.split(':') as ['createdAt' | 'scheduledAt', 'asc' | 'desc'];
+                  setSortBy(sb);
+                  setSortOrder(so);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-44 h-10 bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                  <SelectValue placeholder="Sort by" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="createdAt:desc">Created (Newest)</SelectItem>
+                  <SelectItem value="createdAt:asc">Created (Oldest)</SelectItem>
+                  <SelectItem value="scheduledAt:desc">Scheduled (Newest)</SelectItem>
+                  <SelectItem value="scheduledAt:asc">Scheduled (Oldest)</SelectItem>
+                </SelectContent>
+              </Select>
+
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="h-10 px-3.5 rounded-full border border-dashed border-[#EDE4E1] hover:border-rose-300 bg-white hover:bg-rose-50 text-xs font-semibold text-[#786665] hover:text-rose-600 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0 select-none"
-                  title="Clear all filters"
+                  className="h-10 px-3 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Clear All Filters</span>
+                  <X className="w-3.5 h-3.5" />
+                  Clear
                 </button>
               )}
             </>
           }
+          actionSlot={
+            <button
+              type="button"
+              onClick={openCreateNew}
+              className="px-4 py-2.5 rounded-xl bg-[#FF644E] hover:bg-[#F04730] text-white text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              New Broadcast
+            </button>
+          }
           pagination={notificationsData?.pagination}
           onPageChange={setPage}
-          onRowClick={(n) => setSelectedNotif(n)}
           emptyTitle="No notifications found"
           emptyMessage="No broadcast notifications match your search or filter criteria."
+          emptyIcon={Bell}
+          onRowClick={(n) => setSelectedNotifId(n._id)}
         />
+      </main>
 
-        {/* Compose Notification Modal (Validated with RHF & Zod) */}
-        <Modal
-          isOpen={isCreateOpen}
-          onClose={() => setIsCreateOpen(false)}
-          size="lg"
-          title="Compose Broadcast Notification"
-          description="Send immediate push announcements, schedule future alerts, or save notes as drafts."
-        >
-          <form onSubmit={handleSubmit(onSubmitBroadcast)} className="space-y-5" noValidate>
-            {/* Mode Selector Pill */}
-            <div className="grid grid-cols-3 gap-2 p-1.5 bg-[#FAF7F5] rounded-2xl border border-[#EDE4E1]">
+      {/* Create / Edit Draft Modal */}
+      <Modal
+        isOpen={isCreateOpen}
+        onClose={() => {
+          setIsCreateOpen(false);
+          setEditingDraftId(null);
+          reset();
+        }}
+        title={editingDraftId ? 'Edit Draft Broadcast' : 'Create Broadcast'}
+        subtitle={
+          editingDraftId
+            ? 'Update this saved draft before sending or scheduling it.'
+            : 'Send immediately, schedule for later, or save as a draft.'
+        }
+        size="md"
+      >
+        <form onSubmit={handleSubmit(onSubmitBroadcast)} className="space-y-4">
+          {!editingDraftId && (
+            <div className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]">
               <button
                 type="button"
-                onClick={() => setValue('createMode', 'now', { shouldValidate: true })}
+                onClick={() => setValue('createMode', 'now')}
                 className={cn(
-                  "py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                  'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
                   createMode === 'now'
                     ? 'bg-white text-[#FF644E] shadow-xs'
                     : 'text-[#786665] hover:text-[#231817]'
@@ -457,245 +774,410 @@ function NotificationsPageContent() {
               </button>
               <button
                 type="button"
-                onClick={() => setValue('createMode', 'schedule', { shouldValidate: true })}
+                onClick={() => setValue('createMode', 'schedule')}
                 className={cn(
-                  "py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                  'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
                   createMode === 'schedule'
-                    ? 'bg-white text-[#FF644E] shadow-xs'
+                    ? 'bg-white text-[#F5A623] shadow-xs'
                     : 'text-[#786665] hover:text-[#231817]'
                 )}
               >
-                <Calendar className="w-3.5 h-3.5" />
-                Schedule Later
+                <CalendarClock className="w-3.5 h-3.5" />
+                Schedule
               </button>
               <button
                 type="button"
-                onClick={() => setValue('createMode', 'draft', { shouldValidate: true })}
+                onClick={() => setValue('createMode', 'draft')}
                 className={cn(
-                  "py-2 px-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer",
+                  'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer',
                   createMode === 'draft'
-                    ? 'bg-white text-[#FF644E] shadow-xs'
+                    ? 'bg-white text-[#231817] shadow-xs'
                     : 'text-[#786665] hover:text-[#231817]'
                 )}
               >
-                <Clock className="w-3.5 h-3.5" />
-                Save as Draft
+                <FileText className="w-3.5 h-3.5" />
+                Save Draft
               </button>
-            </div>
-
-            {/* Title with Live 100 char counter */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#786665]">
-                <label htmlFor="notif-title">Title</label>
-                <span className={titleValue.length > 90 ? 'text-[#FF644E]' : 'text-[#9A8785]'}>
-                  {titleValue.length}/100
-                </span>
-              </div>
-              <input
-                id="notif-title"
-                type="text"
-                maxLength={100}
-                {...register('title')}
-                placeholder="e.g. Weekend Polaroids Challenge!"
-                className={cn(
-                  "w-full px-4 py-3 bg-[#FAF7F5] border border-[#EDE4E1] hover:border-[#FFB1A2] focus:border-[#FF644E] focus:ring-4 focus:ring-[#FF644E]/10 rounded-2xl text-sm text-[#231817] outline-none transition-all",
-                  errors.title && "border-rose-300 focus:border-rose-500"
-                )}
-              />
-              {errors.title && (
-                <p className="text-xs text-rose-600 font-medium pl-1">
-                  {errors.title.message}
-                </p>
-              )}
-            </div>
-
-            {/* Description with Live 500 char counter */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-[#786665]">
-                <label htmlFor="notif-desc">Message Body (Push Preview)</label>
-                <span className={descValue.length > 450 ? 'text-[#FF644E]' : 'text-[#9A8785]'}>
-                  {descValue.length}/500
-                </span>
-              </div>
-              <textarea
-                id="notif-desc"
-                maxLength={500}
-                rows={4}
-                {...register('description')}
-                placeholder="Compose your message body to be delivered to user lockscreens and in-app feeds..."
-                className={cn(
-                  "w-full p-4 bg-[#FAF7F5] border border-[#EDE4E1] hover:border-[#FFB1A2] focus:border-[#FF644E] focus:ring-4 focus:ring-[#FF644E]/10 rounded-2xl text-sm text-[#231817] outline-none transition-all resize-none",
-                  errors.description && "border-rose-300 focus:border-rose-500"
-                )}
-              />
-              {errors.description && (
-                <p className="text-xs text-rose-600 font-medium pl-1">
-                  {errors.description.message}
-                </p>
-              )}
-            </div>
-
-            {/* Target Audience (Required unless draft) */}
-            {createMode !== 'draft' && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#786665]">
-                  Target Audience
-                </label>
-                <Controller
-                  name="targetAudience"
-                  control={control}
-                  render={({ field }) => (
-                    <Select
-                      value={field.value || 'active_users'}
-                      onValueChange={(val) => field.onChange(val as Audience)}
-                    >
-                      <SelectTrigger className={cn("w-full rounded-2xl h-11 bg-[#FAF7F5]", errors.targetAudience && "border-rose-300")}>
-                        <SelectValue placeholder="Select target audience" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="active_users">Active Users (Live signed in accounts)</SelectItem>
-                        <SelectItem value="custom">Custom Recipients</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
-                />
-                {errors.targetAudience && (
-                  <p className="text-xs text-rose-600 font-medium pl-1">
-                    {errors.targetAudience.message}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Scheduled Datetime Picker (Shadcn UI) */}
-            {createMode === 'schedule' && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-[#786665]">
-                  Scheduled Delivery (Local Timezone)
-                </label>
-                <Controller
-                  control={control}
-                  name="scheduledDateTime"
-                  render={({ field }) => (
-                    <DateTimePicker
-                      value={field.value}
-                      onChange={field.onChange}
-                      placeholder="Pick delivery date and time..."
-                      hasError={Boolean(errors.scheduledDateTime)}
-                    />
-                  )}
-                />
-                {errors.scheduledDateTime ? (
-                  <p className="text-xs text-rose-600 font-medium pl-1">
-                    {errors.scheduledDateTime.message}
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-[#9A8785]">
-                    Will automatically be sent within 1 minute of your scheduled time in UTC.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Submit actions */}
-            <div className="pt-4 border-t border-[#EDE4E1] flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(false)}
-                className="px-5 py-2.5 rounded-full border border-[#EDE4E1] text-[#786665] hover:text-[#231817] font-semibold text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createMutation.isPending}
-                className="px-6 py-2.5 rounded-full bg-[#FF644E] hover:bg-[#F04730] text-white font-bold text-xs shadow-md shadow-[#FF644E]/20 transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {createMutation.isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Send className="w-3.5 h-3.5" />
-                )}
-                {createMode === 'now'
-                  ? 'Send Immediately'
-                  : createMode === 'schedule'
-                  ? 'Schedule Broadcast'
-                  : 'Save Draft'}
-              </button>
-            </div>
-          </form>
-        </Modal>
-
-        {/* View Notification Detail Modal */}
-        <Modal
-          isOpen={!!selectedNotif}
-          onClose={() => setSelectedNotif(null)}
-          size="md"
-          title="Notification Details"
-          description="View content, targeted audience, and historical delivery timestamp."
-        >
-          {selectedNotif && (
-            <div className="space-y-4">
-              <div className="p-4 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1] space-y-2 break-all">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <Badge variant={selectedNotif.status}>{selectedNotif.status.toUpperCase()}</Badge>
-                  <span className="text-xs text-[#786665] break-all">ID: {selectedNotif._id}</span>
-                </div>
-                <h4 className="font-bold text-base text-[#231817] break-all">{selectedNotif.title}</h4>
-                <p className="text-xs text-[#786665] leading-relaxed break-all">{selectedNotif.description}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 bg-white rounded-xl border border-[#EDE4E1]">
-                  <span className="text-[#9A8785] block mb-1">Audience</span>
-                  <span className="font-bold text-[#231817] capitalize">
-                    {selectedNotif.targetAudience?.replace('_', ' ') || 'None'}
-                  </span>
-                </div>
-                <div className="p-3 bg-white rounded-xl border border-[#EDE4E1]">
-                  <span className="text-[#9A8785] block mb-1">
-                    {selectedNotif.status === 'sent' ? 'Sent At' : 'Scheduled At'}
-                  </span>
-                  <span className="font-bold text-[#231817]">
-                    {formatDateTimeWithTz(selectedNotif.sentAt || selectedNotif.scheduledAt || selectedNotif.createdAt)}
-                  </span>
-                </div>
-              </div>
             </div>
           )}
-        </Modal>
 
-        {/* Cancel Scheduled Confirmation Modal */}
-        <ConfirmationModal
-          isOpen={!!notifToCancel}
-          onClose={() => setNotifToCancel(null)}
-          onConfirm={() => notifToCancel && cancelMutation.mutateAsync(notifToCancel._id)}
-          title={`Cancel Scheduled Broadcast: "${notifToCancel?.title}"`}
-          description="Are you sure you want to cancel this scheduled notification? Nobody was ever notified, so nothing will be sent."
-          confirmLabel="Cancel Broadcast"
-          confirmVariant="warning"
-          isLoading={cancelMutation.isPending}
-        />
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="notif-title" className="text-xs font-bold text-[#231817]">
+                Title *
+              </label>
+              <span
+                className={cn(
+                  'text-[11px] font-semibold',
+                  titleValue.length > 90 ? 'text-amber-600' : 'text-[#9A8785]'
+                )}
+              >
+                {titleValue.length}/100
+              </span>
+            </div>
+            <input
+              id="notif-title"
+              type="text"
+              maxLength={100}
+              {...register('title')}
+              placeholder="e.g., Weekend Fridge Challenge!"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-sm text-[#231817] placeholder:text-[#9A8785] focus:outline-none focus:border-[#FF644E]"
+            />
+            {errors.title && (
+              <p className="text-xs font-medium text-rose-600 mt-1">{errors.title.message}</p>
+            )}
+          </div>
 
-        {/* Delete Draft Confirmation Modal */}
-        <ConfirmationModal
-          isOpen={!!notifToDelete}
-          onClose={() => setNotifToDelete(null)}
-          onConfirm={() => notifToDelete && deleteDraftMutation.mutateAsync(notifToDelete._id)}
-          title={`Delete Draft: "${notifToDelete?.title}"`}
-          description="Are you sure you want to delete this notification draft? This action removes the saved text permanently."
-          confirmLabel="Delete Draft"
-          confirmVariant="danger"
-          isLoading={deleteDraftMutation.isPending}
-        />
-      </main>
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="notif-desc" className="text-xs font-bold text-[#231817]">
+                Message Body *
+              </label>
+              <span
+                className={cn(
+                  'text-[11px] font-semibold',
+                  descValue.length > 450 ? 'text-amber-600' : 'text-[#9A8785]'
+                )}
+              >
+                {descValue.length}/500
+              </span>
+            </div>
+            <textarea
+              id="notif-desc"
+              rows={4}
+              maxLength={500}
+              {...register('description')}
+              placeholder="Write the message users will see in-app and via push..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-sm text-[#231817] placeholder:text-[#9A8785] focus:outline-none focus:border-[#FF644E]"
+            />
+            {errors.description && (
+              <p className="text-xs font-medium text-rose-600 mt-1">{errors.description.message}</p>
+            )}
+          </div>
+
+          {/* Target Audience */}
+          <div>
+            <label className="block text-xs font-bold text-[#231817] mb-1.5">
+              Target Audience {createMode !== 'draft' && !editingDraftId ? '*' : '(optional for draft)'}
+            </label>
+            <Select
+              value={draftAudienceNone ? 'none' : targetAudience}
+              onValueChange={(val) => {
+                if (val === 'none') {
+                  setDraftAudienceNone(true);
+                } else {
+                  setDraftAudienceNone(false);
+                  setValue('targetAudience', val as Audience);
+                }
+              }}
+            >
+              <SelectTrigger className="w-full bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                <SelectValue placeholder="Select Target Audience" />
+              </SelectTrigger>
+              <SelectContent>
+                {(createMode === 'draft' || editingDraftId) && (
+                  <SelectItem value="none">Not chosen yet (leave unset)</SelectItem>
+                )}
+                <SelectItem value="active_users">Active Signed-In Users</SelectItem>
+                <SelectItem value="custom">Custom Selected Users</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {!draftAudienceNone && targetAudience === 'custom' && (
+            <CustomUsersPicker
+              selectedUsers={selectedCustomUsers}
+              onChange={setSelectedCustomUsers}
+            />
+          )}
+
+          {/* Schedule Date & Time */}
+          {!editingDraftId && createMode === 'schedule' && (
+            <div>
+              <label className="block text-xs font-bold text-[#231817] mb-1.5">
+                Scheduled Delivery (Local Timezone) *
+              </label>
+              <Controller
+                name="scheduledDateTime"
+                control={control}
+                render={({ field }) => (
+                  <DateTimePicker
+                    value={field.value || ''}
+                    onChange={field.onChange}
+                    minDate={new Date()}
+                    placeholder="Pick delivery date & time"
+                  />
+                )}
+              />
+              {errors.scheduledDateTime && (
+                <p className="text-xs font-medium text-rose-600 mt-1">
+                  {errors.scheduledDateTime.message}
+                </p>
+              )}
+              <p className="text-[11px] text-[#786665] mt-1 flex items-center gap-1">
+                <Clock className="w-3 h-3 text-[#F5A623]" />
+                Automatically delivered within ~1 minute of your scheduled UTC time.
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#EDE4E1]">
+            <button
+              type="button"
+              onClick={() => {
+                setIsCreateOpen(false);
+                setEditingDraftId(null);
+                reset();
+              }}
+              className="px-4 py-2 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] hover:bg-[#FAF7F5] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending || updateDraftMutation.isPending}
+              className="px-4 py-2 rounded-xl bg-[#FF644E] hover:bg-[#F04730] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {(createMutation.isPending || updateDraftMutation.isPending) && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              {editingDraftId
+                ? 'Save Draft Changes'
+                : createMode === 'now'
+                  ? 'Send Now'
+                  : createMode === 'schedule'
+                    ? 'Schedule Broadcast'
+                    : 'Save Draft'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Send / Schedule Draft Modal (§8.8) */}
+      <Modal
+        isOpen={!!sendDraftTarget}
+        onClose={() => setSendDraftTarget(null)}
+        title="Send or Schedule Draft"
+        subtitle={sendDraftTarget?.title || ''}
+        size="sm"
+      >
+        <form onSubmit={handleConfirmSendDraft} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1]">
+            <button
+              type="button"
+              onClick={() => setSendDraftMode('now')}
+              className={cn(
+                'py-2 rounded-lg text-xs font-semibold cursor-pointer',
+                sendDraftMode === 'now' ? 'bg-white text-[#FF644E] shadow-xs' : 'text-[#786665]'
+              )}
+            >
+              Send Now
+            </button>
+            <button
+              type="button"
+              onClick={() => setSendDraftMode('schedule')}
+              className={cn(
+                'py-2 rounded-lg text-xs font-semibold cursor-pointer',
+                sendDraftMode === 'schedule' ? 'bg-white text-[#F5A623] shadow-xs' : 'text-[#786665]'
+              )}
+            >
+              Schedule
+            </button>
+          </div>
+
+          {sendDraftMode === 'schedule' && (
+            <div>
+              <label className="block text-xs font-bold text-[#231817] mb-1.5">
+                Scheduled Delivery (Local Timezone) *
+              </label>
+              <DateTimePicker
+                value={sendDraftDateTime}
+                onChange={setSendDraftDateTime}
+                minDate={new Date()}
+                placeholder="Pick delivery date & time"
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setSendDraftTarget(null)}
+              className="px-4 py-2 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={sendDraftMutation.isPending}
+              className="px-4 py-2 rounded-xl bg-[#FF644E] hover:bg-[#F04730] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {sendDraftMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {sendDraftMode === 'now' ? 'Send Immediately' : 'Schedule Draft'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Notification Detail Modal (§8.4 with Delivery Stats) */}
+      <Modal
+        isOpen={!!selectedNotifId}
+        onClose={() => setSelectedNotifId(null)}
+        title="Notification Details"
+        size="md"
+      >
+        {isDetailLoading ? (
+          <DetailSkeleton />
+        ) : isDetailError || !notifDetail ? (
+          <div className="p-8 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
+            <p className="text-sm font-bold text-[#231817]">Unable to load notification details</p>
+            <button
+              type="button"
+              onClick={() => refetchDetail()}
+              className="px-4 py-2 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <Badge variant={notifDetail.status}>{capitalize(notifDetail.status)}</Badge>
+              <span className="text-[11px] text-[#786665] font-mono">ID: {notifDetail._id}</span>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1] space-y-2">
+              <h4 className="font-bold text-base text-[#231817]">{notifDetail.title}</h4>
+              <p className="text-xs text-[#786665] leading-relaxed whitespace-pre-wrap">
+                {notifDetail.description}
+              </p>
+            </div>
+
+            {/* Delivery Stats (§8.4) */}
+            {notifDetail.status === 'sent' && notifDetail.delivery && (
+              <div className="p-4 rounded-2xl bg-emerald-50/50 border border-emerald-200 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
+                  <BarChart3 className="w-4 h-4 text-emerald-600" />
+                  Delivery Summary
+                </div>
+                <div className="text-xs text-[#231817] font-medium flex flex-wrap items-center gap-1.5">
+                  <span>Sent to {notifDetail.delivery.recipientCount} users</span>
+                  <span>·</span>
+                  <span>
+                    {notifDetail.delivery.readCount} opened (
+                    {notifDetail.delivery.recipientCount > 0
+                      ? Math.round(
+                          (notifDetail.delivery.readCount / notifDetail.delivery.recipientCount) * 100
+                        )
+                      : 0}
+                    %)
+                  </span>
+                  {notifDetail.delivery.push !== null && (
+                    <>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        push {notifDetail.delivery.push.succeeded}/{notifDetail.delivery.push.attempted}{' '}
+                        delivered
+                        {notifDetail.delivery.push.failed > 0 && (
+                          <span
+                            title={`${notifDetail.delivery.push.failed} push delivery failure(s)`}
+                            className="text-amber-600 inline-flex items-center"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                          </span>
+                        )}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-white border border-[#EDE4E1]">
+                <span className="text-[#786665] font-semibold block mb-0.5">Audience</span>
+                <span className="font-bold text-[#231817]">
+                  {notifDetail.targetAudience === 'active_users'
+                    ? 'Active Signed-In Users'
+                    : notifDetail.targetAudience === 'custom'
+                      ? `Custom (${notifDetail.customUsersCount ?? notifDetail.customUsersInfo?.length ?? 0} users)`
+                      : 'Not set (Draft)'}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-white border border-[#EDE4E1]">
+                <span className="text-[#786665] font-semibold block mb-0.5">
+                  {notifDetail.status === 'sent'
+                    ? 'Sent At'
+                    : notifDetail.status === 'scheduled'
+                      ? 'Scheduled At'
+                      : 'Created At'}
+                </span>
+                <span className="font-bold text-[#231817]">
+                  {formatDateTimeWithTz(
+                    notifDetail.sentAt || notifDetail.scheduledAt || notifDetail.createdAt
+                  )}
+                </span>
+              </div>
+            </div>
+
+            {notifDetail.targetAudience === 'custom' &&
+              notifDetail.customUsersInfo &&
+              notifDetail.customUsersInfo.length > 0 && (
+                <div>
+                  <div className="text-xs font-bold text-[#786665] mb-1.5">
+                    Selected Recipients
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                    {notifDetail.customUsersInfo.map((u) => (
+                      <span
+                        key={u._id}
+                        className="px-2.5 py-1 rounded-full bg-[#FAF7F5] border border-[#EDE4E1] text-[11px] font-medium text-[#231817]"
+                      >
+                        {u.name || `@${u.username || u._id.slice(-6)}`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Cancel Scheduled Confirmation */}
+      <ConfirmationModal
+        isOpen={!!notifToCancel}
+        onClose={() => setNotifToCancel(null)}
+        onConfirm={() => {
+          if (notifToCancel) cancelMutation.mutate(notifToCancel._id);
+        }}
+        title="Cancel Scheduled Broadcast?"
+        description={`Are you sure you want to cancel "${notifToCancel?.title || ''}"? It will not be delivered to any users.`}
+        confirmLabel="Cancel Broadcast"
+        confirmVariant="danger"
+        isLoading={cancelMutation.isPending}
+      />
+
+      {/* Delete Draft Confirmation */}
+      <ConfirmationModal
+        isOpen={!!notifToDelete}
+        onClose={() => setNotifToDelete(null)}
+        onConfirm={() => {
+          if (notifToDelete) deleteDraftMutation.mutate(notifToDelete._id);
+        }}
+        title="Delete Draft?"
+        description={`Are you sure you want to permanently delete the draft "${notifToDelete?.title || ''}"?`}
+        confirmLabel="Delete Draft"
+        confirmVariant="danger"
+        isLoading={deleteDraftMutation.isPending}
+      />
     </div>
   );
 }
 
 export default function NotificationsPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-[#786665]">Loading notification broadcasts...</div>}>
+    <Suspense fallback={<div className="p-8 text-xs text-[#786665]">Loading broadcasts...</div>}>
       <NotificationsPageContent />
     </Suspense>
   );

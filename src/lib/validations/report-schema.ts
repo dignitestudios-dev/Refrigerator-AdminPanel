@@ -5,7 +5,8 @@ export const resolveReportSchema = z.object({
   action: z.enum(['resolve', 'dismiss']),
   adminNotes: z
     .string()
-    .min(3, 'Notes must be at least 3 characters')
+    .trim()
+    .min(1, 'Admin notes are required')
     .max(1000, 'Notes cannot exceed 1000 characters'),
   suspendUser: z.boolean(),
 });

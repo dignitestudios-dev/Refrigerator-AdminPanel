@@ -1,40 +1,48 @@
 // src/app/dashboard/content/page.tsx
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, Suspense } from 'react';
+import Link from 'next/link';
+import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Image as ImageIcon,
-  MessageSquare,
-  Heart,
   Eye,
   Trash2,
   RotateCcw,
-  User,
-  Calendar,
+  MoreHorizontal,
+  Heart,
+  MessageSquare,
   Play,
   ThumbsUp,
   Laugh,
-  Smile,
+  Sparkles,
   Frown,
-  Angry,
+  Flame,
+  Loader2,
+  X,
+  AlertTriangle,
+  ExternalLink,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
-import Image from 'next/image';
 import { contentApi } from '@/lib/api/client';
-import { ContentListItem, Category } from '@/types/api';
+import { AdminComment, Category, ContentListItem, PostStatus } from '@/types/api';
 import { Header } from '@/components/layout/header';
 import { DataTable, Column } from '@/components/common/data-table';
 import { Badge } from '@/components/common/badge';
 import { Modal } from '@/components/common/modal';
 import { ConfirmationModal } from '@/components/common/confirmation-modal';
 import { DetailSkeleton } from '@/components/common/skeleton';
+import { PaginationControls } from '@/components/common/pagination-controls';
+import { HlsVideoPlayer } from '@/components/common/hls-video-player';
 import { useToast } from '@/lib/context/toast-context';
-import { formatDateTimeWithTz, formatDateOnly } from '@/lib/utils';
-import { actionReasonSchema, ActionReasonFormData } from '@/lib/validations/action-schema';
 import { useDebounce } from '@/lib/hooks/use-debounce';
+import { formatDateTimeWithTz, capitalize } from '@/lib/utils';
+import { actionReasonSchema, ActionReasonFormData } from '@/lib/validations/action-schema';
 import {
   Select,
   SelectTrigger,
@@ -49,189 +57,300 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
-import { MoreVertical } from 'lucide-react';
+
+function CommentRepliesPanel({
+  comment,
+  onDeleteReply,
+}: {
+  comment: AdminComment;
+  onDeleteReply: (reply: AdminComment) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [repliesPage, setRepliesPage] = useState(1);
+
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['commentReplies', comment._id, repliesPage],
+    queryFn: () => contentApi.getCommentReplies(comment._id, { page: repliesPage, limit: 10 }),
+    enabled: expanded,
+  });
+
+  if (comment.replyCount <= 0) return null;
+
+  return (
+    <div className="mt-2 pt-2 border-t border-[#EDE4E1]/70">
+      <button
+        type="button"
+        onClick={() => setExpanded((prev) => !prev)}
+        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#D93D26] hover:underline cursor-pointer"
+      >
+        {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        {expanded ? 'Hide replies' : `View ${comment.replyCount} ${comment.replyCount === 1 ? 'reply' : 'replies'}`}
+      </button>
+
+      {expanded && (
+        <div className="mt-2 pl-4 border-l-2 border-[#FFD5CC] space-y-2">
+          {isLoading ? (
+            <p className="text-[11px] text-[#786665]">Loading replies...</p>
+          ) : isError ? (
+            <div className="text-[11px] text-rose-600 flex items-center gap-2">
+              <span>Failed to load replies.</span>
+              <button type="button" onClick={() => refetch()} className="underline cursor-pointer">
+                Retry
+              </button>
+            </div>
+          ) : data?.replies && data.replies.length > 0 ? (
+            <>
+              {data.replies.map((reply) => (
+                <div
+                  key={reply._id}
+                  className="p-2.5 rounded-xl bg-white border border-[#EDE4E1] flex items-start justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-bold text-[#231817]">
+                        @{reply.author?.username || 'anonymous'}
+                      </span>
+                      <span className="text-[10px] text-[#9A8785]">
+                        {formatDateTimeWithTz(reply.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#231817] mt-0.5 break-words">{reply.text}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteReply(reply)}
+                    className="p-1 rounded-lg text-rose-500 hover:bg-rose-50 shrink-0 cursor-pointer"
+                    title="Remove Reply"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+              {data.pagination && data.pagination.totalPages > 1 && (
+                <PaginationControls pagination={data.pagination} onPageChange={setRepliesPage} />
+              )}
+            </>
+          ) : (
+            <p className="text-[11px] text-[#9A8785] italic">No replies found.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ContentPageContent() {
   const searchParams = useSearchParams();
-  const initialCategory = searchParams.get('category');
+  const initialCategory = searchParams.get('category') as Category | null;
   const initialAuthor = searchParams.get('author');
 
   const queryClient = useQueryClient();
   const { success, error: toastError } = useToast();
 
-  // Filters & Pagination state
+  // Pagination & Filters
   const [page, setPage] = useState(1);
-  const [limit] = useState(10);
+  const limit = 15;
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
 
-  // Reset page to 1 whenever debounced search term changes
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch]);
-
-  const [categoryFilter, setCategoryFilter] = useState<string>(initialCategory || 'all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [authorFilter] = useState<string | undefined>(initialAuthor || undefined);
-
-  const hasActiveFilters = Boolean(
-    search ||
-    categoryFilter !== 'all' ||
-    statusFilter !== 'all'
+  const [categoryFilter, setCategoryFilter] = useState<'all' | Category>(
+    initialCategory === 'family' || initialCategory === 'food' || initialCategory === 'fun'
+      ? initialCategory
+      : 'all'
   );
+  const [statusFilter, setStatusFilter] = useState<'all' | PostStatus>('all');
+  const [authorFilter, setAuthorFilter] = useState<string>(initialAuthor || '');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+
+  // Detail & Modals
+  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  const [commentsPage, setCommentsPage] = useState(1);
+  const [reactionsPage, setReactionsPage] = useState(1);
+  const [removeModalPost, setRemoveModalPost] = useState<ContentListItem | null>(null);
+  const [restoreConfirmPost, setRestoreConfirmPost] = useState<ContentListItem | null>(null);
+  const [commentToDelete, setCommentToDelete] = useState<AdminComment | null>(null);
+
+  const handleSelectPost = (postId: string | null) => {
+    setSelectedPostId(postId);
+    setCommentsPage(1);
+    setReactionsPage(1);
+  };
+
+  const hasActiveFilters =
+    search !== '' ||
+    categoryFilter !== 'all' ||
+    statusFilter !== 'all' ||
+    authorFilter !== '' ||
+    dateFrom !== '' ||
+    dateTo !== '';
 
   const handleClearFilters = () => {
     setSearch('');
     setCategoryFilter('all');
     setStatusFilter('all');
+    setAuthorFilter('');
+    setDateFrom('');
+    setDateTo('');
     setPage(1);
   };
 
-  // Detail Modal state
-  const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
+  // Convert YYYY-MM-DD to full ISO instants for /admin/content/posts (§7.1)
+  const isoDateFrom = dateFrom ? new Date(`${dateFrom}T00:00:00`).toISOString() : undefined;
+  const isoDateTo = dateTo ? new Date(`${dateTo}T23:59:59.999`).toISOString() : undefined;
 
-  // Action Modals state
-  const [removeModalPost, setRemoveModalPost] = useState<ContentListItem | null>(null);
-  const [restoreModalPost, setRestoreModalPost] = useState<ContentListItem | null>(null);
-  const [commentToDelete, setCommentToDelete] = useState<{ id: string; text: string } | null>(null);
-
-  // RHF for Remove Post Reason
   const {
     register: registerRemove,
     handleSubmit: handleRemoveSubmit,
     reset: resetRemoveForm,
-    watch: watchRemove,
     formState: { errors: removeErrors },
   } = useForm<ActionReasonFormData>({
     resolver: zodResolver(actionReasonSchema),
-    defaultValues: {
-      reason: '',
-    },
+    defaultValues: { reason: '' },
   });
 
-  const removeReasonValue = watchRemove('reason') || '';
-
-  // Fetch Posts List
-  const { data: contentData, isLoading } = useQuery({
-    queryKey: ['postsList', page, limit, debouncedSearch, categoryFilter, statusFilter, authorFilter],
+  const {
+    data: contentData,
+    isLoading,
+    isError,
+    error: listError,
+    refetch,
+  } = useQuery({
+    queryKey: [
+      'postsList',
+      page,
+      limit,
+      debouncedSearch,
+      categoryFilter,
+      statusFilter,
+      authorFilter,
+      isoDateFrom,
+      isoDateTo,
+    ],
     queryFn: () =>
       contentApi.getPosts({
         page,
         limit,
-        search: debouncedSearch,
-        category: categoryFilter !== 'all' ? (categoryFilter as Category) : undefined,
-        status: statusFilter !== 'all' ? (statusFilter as 'visible' | 'removed') : undefined,
-        author: authorFilter,
+        search: debouncedSearch || undefined,
+        category: categoryFilter !== 'all' ? categoryFilter : undefined,
+        status: statusFilter !== 'all' ? statusFilter : undefined,
+        author: authorFilter || undefined,
+        dateFrom: isoDateFrom,
+        dateTo: isoDateTo,
       }),
   });
 
-  // Fetch Single Post Detail
-  const { data: postDetail, isLoading: isDetailLoading } = useQuery({
-    queryKey: ['postDetail', selectedPostId],
-    queryFn: () => (selectedPostId ? contentApi.getPostDetail(selectedPostId) : null),
+  const {
+    data: postDetail,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    refetch: refetchDetail,
+  } = useQuery({
+    queryKey: ['postDetail', selectedPostId, commentsPage, reactionsPage],
+    queryFn: () =>
+      contentApi.getPostDetail(selectedPostId!, {
+        commentsPage,
+        commentsLimit: 10,
+        reactionsPage,
+        reactionsLimit: 12,
+      }),
     enabled: !!selectedPostId,
   });
 
-  // Remove Post Mutation
   const removeMutation = useMutation({
     mutationFn: ({ postId, reason }: { postId: string; reason?: string }) =>
       contentApi.updatePostStatus(postId, 'remove', reason),
     onSuccess: (res) => {
       success(res.message || 'Post removed successfully');
-      queryClient.invalidateQueries({ queryKey: ['postsList'] });
-      queryClient.invalidateQueries({ queryKey: ['postDetail'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
       setRemoveModalPost(null);
       resetRemoveForm();
+      queryClient.invalidateQueries({ queryKey: ['postsList'] });
+      queryClient.invalidateQueries({ queryKey: ['postDetail', selectedPostId] });
+      queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
     },
     onError: (err: unknown) => {
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Failed to remove post';
       toastError(msg);
     },
   });
 
-  // Restore Post Mutation
   const restoreMutation = useMutation({
     mutationFn: (postId: string) => contentApi.updatePostStatus(postId, 'restore'),
     onSuccess: (res) => {
       success(res.message || 'Post restored successfully');
+      setRestoreConfirmPost(null);
       queryClient.invalidateQueries({ queryKey: ['postsList'] });
-      queryClient.invalidateQueries({ queryKey: ['postDetail'] });
+      queryClient.invalidateQueries({ queryKey: ['postDetail', selectedPostId] });
       queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
-      setRestoreModalPost(null);
     },
     onError: (err: unknown) => {
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Failed to restore post';
       toastError(msg);
     },
   });
 
-  // Delete Comment Mutation
   const deleteCommentMutation = useMutation({
     mutationFn: (commentId: string) => contentApi.deleteComment(commentId),
     onSuccess: (res) => {
       success(res.message || 'Comment removed successfully');
-      queryClient.invalidateQueries({ queryKey: ['postDetail'] });
-      queryClient.invalidateQueries({ queryKey: ['postsList'] });
       setCommentToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ['postDetail', selectedPostId] });
+      queryClient.invalidateQueries({ queryKey: ['commentReplies'] });
+      queryClient.invalidateQueries({ queryKey: ['postsList'] });
     },
     onError: (err: unknown) => {
       const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message ||
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
         'Failed to remove comment';
       toastError(msg);
     },
   });
 
-  const onConfirmRemovePost = (data: ActionReasonFormData) => {
+  const onConfirmRemove = (data: ActionReasonFormData) => {
     if (!removeModalPost) return;
-    removeMutation.mutate({
-      postId: removeModalPost._id,
-      reason: data.reason,
-    });
+    removeMutation.mutate({ postId: removeModalPost._id, reason: data.reason?.trim() || undefined });
   };
 
-  // Table Columns
   const columns: Column<ContentListItem>[] = [
     {
       header: 'Post Preview',
-      className: 'min-w-[260px] max-w-[420px]',
-      headerClassName: 'whitespace-nowrap',
       render: (p) => (
-        <div className="flex items-center gap-3.5">
-          <div className="relative w-14 h-14 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1] overflow-hidden flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
+        <div className="flex items-center gap-3.5 max-w-sm">
+          <div className="relative w-14 h-14 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] overflow-hidden shrink-0 flex items-center justify-center">
             {p.thumbnail?.location ? (
-              <Image
-                src={p.thumbnail.location}
-                alt="Post thumbnail"
-                fill
-                sizes="56px"
-                className="object-cover"
-              />
+              <>
+                <Image
+                  src={p.thumbnail.location}
+                  alt="Post Thumbnail"
+                  fill
+                  sizes="56px"
+                  className="object-cover"
+                />
+                {p.thumbnail.video && (
+                  <div className="absolute inset-0 bg-black/25 flex items-center justify-center">
+                    <Play className="w-4 h-4 text-white fill-white" />
+                  </div>
+                )}
+              </>
             ) : (
-              <div className="flex flex-col items-center justify-center text-[#9A8785]">
-                <ImageIcon className="w-5 h-5" />
-                <span className="text-[9px] font-bold">Text</span>
-              </div>
-            )}
-            {p.thumbnail?.video && (
-              <div className="absolute inset-0 bg-black/30 flex items-center justify-center text-white">
-                <Play className="w-4 h-4 fill-white" />
-              </div>
+              <ImageIcon className="w-5 h-5 text-[#9A8785]" />
             )}
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-[#231817] line-clamp-2 leading-relaxed break-all">
+          <div className="min-w-0">
+            <div className="text-xs font-semibold text-[#231817] line-clamp-2">
               {p.captionPreview || 'No caption provided'}
-            </p>
+            </div>
             <div className="flex items-center gap-2 mt-1">
-              <Badge variant={p.category}>
-                <span className="capitalize">{p.category}</span>
+              <Badge variant={p.category} className="text-[9px] px-2 py-0">
+                {capitalize(p.category)}
               </Badge>
+              {p.mediaCount > 1 && (
+                <span className="text-[10px] text-[#786665] font-semibold">{p.mediaCount} media</span>
+              )}
             </div>
           </div>
         </div>
@@ -239,130 +358,138 @@ function ContentPageContent() {
     },
     {
       header: 'Author',
-      className: 'min-w-[170px]',
-      headerClassName: 'whitespace-nowrap',
       render: (p) => (
-        <div className="flex items-center gap-2.5">
-          <div className="relative w-8 h-8 rounded-full bg-[#FAF7F5] border border-[#EDE4E1] flex items-center justify-center text-[#786665] overflow-hidden shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="relative w-7 h-7 rounded-full bg-[#FFF0ED] border border-[#FFD5CC] overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-[#FF644E]">
             {p.author?.profilePicture?.location ? (
               <Image
                 src={p.author.profilePicture.location}
                 alt={p.author.name || 'Author'}
                 fill
-                sizes="32px"
+                sizes="28px"
                 className="object-cover"
               />
             ) : (
-              <User className="w-4 h-4" />
+              (p.author?.name || p.author?.username || 'A').charAt(0).toUpperCase()
             )}
           </div>
           <div className="min-w-0">
-            <div className="text-xs font-bold text-[#231817] break-words">{p.author?.name || 'Anonymous'}</div>
-            <div className="text-[11px] text-[#786665] break-all">@{p.author?.username || 'unnamed'}</div>
+            <div className="text-xs font-bold text-[#231817] truncate">
+              {p.author?.name || 'Anonymous'}
+            </div>
+            <div className="text-[11px] text-[#786665] truncate">
+              @{p.author?.username || 'unnamed'}
+            </div>
           </div>
         </div>
       ),
     },
     {
       header: 'Reactions',
-      className: 'whitespace-nowrap w-[100px]',
-      headerClassName: 'whitespace-nowrap',
       render: (p) => (
-        <div className="flex items-center gap-1.5 text-xs font-bold text-[#231817] whitespace-nowrap">
-          <Heart className="w-4 h-4 text-rose-500 fill-rose-50 shrink-0" />
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#786665]">
+          <Heart className="w-3.5 h-3.5 text-rose-500" />
           <span>{p.totalReactions}</span>
         </div>
       ),
     },
     {
       header: 'Comments',
-      className: 'whitespace-nowrap w-[100px]',
-      headerClassName: 'whitespace-nowrap',
       render: (p) => (
-        <div className="flex items-center gap-1.5 text-xs font-bold text-[#786665] whitespace-nowrap">
-          <MessageSquare className="w-4 h-4 text-[#9A8785] shrink-0" />
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[#786665]">
+          <MessageSquare className="w-3.5 h-3.5 text-[#786665]" />
           <span>{p.commentCount}</span>
         </div>
       ),
     },
     {
       header: 'Posted Date',
-      className: 'whitespace-nowrap w-[130px]',
-      headerClassName: 'whitespace-nowrap',
       render: (p) => (
-        <div className="text-xs text-[#786665] flex items-center gap-1.5 whitespace-nowrap">
-          <Calendar className="w-3.5 h-3.5 text-[#9A8785] shrink-0" />
-          <span>{formatDateOnly(p.createdAt)}</span>
-        </div>
+        <span className="text-xs text-[#786665] whitespace-nowrap">
+          {formatDateTimeWithTz(p.createdAt)}
+        </span>
       ),
     },
     {
       header: 'Status',
-      className: 'whitespace-nowrap w-[150px]',
-      headerClassName: 'whitespace-nowrap',
-      render: (p) => {
-        if (p.status === 'visible') return <Badge variant="visible">Visible</Badge>;
-        if (p.removedByAdmin) {
-          return (
-            <div className="flex flex-col gap-0.5">
-              <Badge variant="removed">Removed (Admin)</Badge>
+      render: (p) => (
+        <div className="flex flex-col items-start gap-1">
+          {p.status === 'visible' ? (
+            <Badge variant="visible">Visible</Badge>
+          ) : (
+            <div className="flex flex-col items-start gap-1">
+              <Badge variant="removed">
+                {p.removedByAdmin ? 'Removed (Admin)' : 'Removed (Author)'}
+              </Badge>
               {p.removalReason && (
-                <span className="text-[10px] text-[#786665] break-all max-w-[150px]" title={p.removalReason}>
+                <span
+                  className="text-[10px] text-rose-700 font-medium max-w-[140px] truncate"
+                  title={p.removalReason}
+                >
                   {p.removalReason}
                 </span>
               )}
             </div>
-          );
-        }
-        return <Badge variant="neutral">Removed (Author)</Badge>;
-      },
+          )}
+        </div>
+      ),
     },
     {
       header: 'Actions',
-      className: 'text-right whitespace-nowrap w-[80px]',
-      headerClassName: 'text-right whitespace-nowrap',
+      headerClassName: 'text-right',
+      className: 'text-right',
       render: (p) => (
-        <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <button
-            onClick={() => setSelectedPostId(p._id)}
+            type="button"
+            onClick={() => handleSelectPost(p._id)}
             className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer"
-            title="Inspect Post"
+            title="Inspect Post Details"
           >
             <Eye className="w-4 h-4" />
           </button>
 
-          {/* Action Dropdown Menu from Shadcn */}
           <DropdownMenu>
-            <DropdownMenuTrigger className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer outline-none">
-              <MoreVertical className="w-4 h-4" />
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="p-2 rounded-xl text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => setSelectedPostId(p._id)}>
-                <Eye className="w-4 h-4 mr-1 text-[#786665]" />
-                <span>Inspect Post</span>
+              <DropdownMenuItem onClick={() => handleSelectPost(p._id)}>
+                <Eye className="w-4 h-4 mr-2" />
+                Inspect Post
               </DropdownMenuItem>
-
+              {p.author?._id && (
+                <DropdownMenuItem asChild>
+                  <Link href={`/dashboard/users?userId=${p.author._id}`} className="flex items-center">
+                    <ExternalLink className="w-4 h-4 mr-2" />
+                    Go to Author
+                  </Link>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
               {p.status === 'visible' ? (
                 <DropdownMenuItem
                   variant="danger"
-                  onClick={() => {
-                    resetRemoveForm();
-                    setRemoveModalPost(p);
-                  }}
+                  onClick={() => setRemoveModalPost(p)}
+                  className="text-rose-600 focus:text-rose-600"
                 >
-                  <Trash2 className="w-4 h-4 mr-1 text-rose-600" />
-                  <span>Remove Post</span>
+                  <Trash2 className="w-4 h-4 mr-2" />
+                  Remove Post
                 </DropdownMenuItem>
-              ) : (
-                p.removedByAdmin && (
-                  <DropdownMenuItem
-                    onClick={() => setRestoreModalPost(p)}
-                  >
-                    <RotateCcw className="w-4 h-4 mr-1 text-emerald-600" />
-                    <span className="text-emerald-700">Restore Post</span>
-                  </DropdownMenuItem>
-                )
-              )}
+              ) : p.removedByAdmin ? (
+                <DropdownMenuItem
+                  onClick={() => setRestoreConfirmPost(p)}
+                  className="text-emerald-700 focus:text-emerald-700"
+                >
+                  <RotateCcw className="w-4 h-4 mr-2" />
+                  Restore Post
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -370,374 +497,475 @@ function ContentPageContent() {
     },
   ];
 
+  const listErrorMsg =
+    (listError as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+    'Unable to load posts.';
+
   return (
     <div className="flex-1 flex flex-col min-w-0">
       <Header
         title="Content Moderation"
-        subtitle="Review community polaroids, manage reported captions, inspect comments, and restore visible posts."
+        subtitle="Review, remove, or restore user posts, media, comments, and replies across feeds."
       />
 
       <main className="p-6 sm:p-8 space-y-6 max-w-7xl">
         <DataTable<ContentListItem>
           columns={columns}
           data={contentData?.posts || []}
-          keyExtractor={(p) => p._id}
+          keyExtractor={(item) => item._id}
           isLoading={isLoading}
+          isError={isError}
+          errorMessage={listErrorMsg}
+          onRetry={() => refetch()}
           search={search}
-          onSearchChange={setSearch}
+          onSearchChange={(val) => {
+            setSearch(val);
+            setPage(1);
+          }}
           searchPlaceholder="Search captions or author username..."
           filterSlot={
             <>
-              {/* Category Filter using Shadcn Select */}
-              <div className="w-40">
-                <Select
-                  value={categoryFilter}
-                  onValueChange={(val) => {
-                    setCategoryFilter(val);
+              <Select
+                value={categoryFilter}
+                onValueChange={(val) => {
+                  setCategoryFilter(val as 'all' | Category);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-36 h-10 bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                  <SelectValue placeholder="Category" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Categories</SelectItem>
+                  <SelectItem value="family">Family</SelectItem>
+                  <SelectItem value="food">Food</SelectItem>
+                  <SelectItem value="fun">Fun</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={statusFilter}
+                onValueChange={(val) => {
+                  setStatusFilter(val as 'all' | PostStatus);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-36 h-10 bg-[#FAF7F5] border-[#EDE4E1] rounded-xl text-xs font-semibold">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Statuses</SelectItem>
+                  <SelectItem value="visible">Visible</SelectItem>
+                  <SelectItem value="removed">Removed</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
                     setPage(1);
                   }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="All Categories" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Categories</SelectItem>
-                    <SelectItem value="family">Family</SelectItem>
-                    <SelectItem value="food">Food</SelectItem>
-                    <SelectItem value="fun">Fun</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {/* Status Filter using Shadcn Select */}
-              <div className="w-36">
-                <Select
-                  value={statusFilter}
-                  onValueChange={(val) => {
-                    setStatusFilter(val);
+                  aria-label="Posted from"
+                  className="h-10 px-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-xs font-semibold text-[#231817] focus:outline-none focus:border-[#FF644E]"
+                />
+                <span className="text-xs text-[#9A8785]">to</span>
+                <input
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
                     setPage(1);
                   }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="All Statuses" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Statuses</SelectItem>
-                    <SelectItem value="visible">Visible Only</SelectItem>
-                    <SelectItem value="removed">Removed Only</SelectItem>
-                  </SelectContent>
-                </Select>
+                  aria-label="Posted to"
+                  className="h-10 px-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-xs font-semibold text-[#231817] focus:outline-none focus:border-[#FF644E]"
+                />
               </div>
 
-              {/* Clear All Filters Button */}
+              {authorFilter && (
+                <span className="inline-flex items-center gap-1.5 h-10 px-3 rounded-xl bg-[#FFF3F0] border border-[#FFD5CC] text-xs font-semibold text-[#D93D26]">
+                  Author: {authorFilter.slice(-6)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthorFilter('');
+                      setPage(1);
+                    }}
+                    className="cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </span>
+              )}
+
               {hasActiveFilters && (
                 <button
                   type="button"
                   onClick={handleClearFilters}
-                  className="h-10 px-3.5 rounded-full border border-dashed border-[#EDE4E1] hover:border-rose-300 bg-white hover:bg-rose-50 text-xs font-semibold text-[#786665] hover:text-rose-600 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs shrink-0 select-none"
-                  title="Clear all filters"
+                  className="h-10 px-3 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Clear All Filters</span>
+                  <X className="w-3.5 h-3.5" />
+                  Clear
                 </button>
               )}
             </>
           }
           pagination={contentData?.pagination}
           onPageChange={setPage}
-          onRowClick={(p) => setSelectedPostId(p._id)}
           emptyTitle="No posts found"
-          emptyMessage="No posts matching your search query or filter settings."
+          emptyMessage="No refrigerator posts match your current search or filter criteria."
+          emptyIcon={ImageIcon}
+          onRowClick={(p) => handleSelectPost(p._id)}
         />
+      </main>
 
-        {/* Post Detail Modal */}
-        <Modal
-          isOpen={!!selectedPostId}
-          onClose={() => setSelectedPostId(null)}
-          size="lg"
-          title="Post Moderation Inspector"
-          description="Examine media attachments, reactions breakdown, and top-level user comments."
-        >
-          {isDetailLoading || !postDetail ? (
-            <DetailSkeleton />
-          ) : (
-            <div className="space-y-6">
-              {/* Polaroid Frame & Media Card */}
-              <div className="flex flex-col sm:flex-row items-center justify-center p-6 bg-[#FAF7F5] rounded-3xl border border-[#EDE4E1]">
-                <div className="relative p-3 pb-8 bg-white rounded-2xl shadow-lg border border-[#EDE4E1] max-w-sm w-full transform -rotate-1 hover:rotate-0 transition-transform">
-                  <div className="relative w-full aspect-square rounded-xl bg-[#FAF7F5] overflow-hidden flex items-center justify-center">
-                    {postDetail.post.media && postDetail.post.media.length > 0 && postDetail.post.media[0].file?.location ? (
-                      <Image
-                        src={postDetail.post.media[0].file.location}
-                        alt="Post media"
-                        fill
-                        sizes="(max-width: 384px) 100vw, 384px"
-                        className="object-cover"
-                      />
-                    ) : (
-                      <div className="flex flex-col items-center text-[#786665]">
-                        <ImageIcon className="w-12 h-12 stroke-[1.5]" />
-                        <span className="text-xs mt-2 font-bold">Text-only Post</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="mt-4 px-2 break-all">
-                    <p className="text-sm font-semibold text-[#231817] leading-relaxed break-all">
-                      &quot;{postDetail.post.caption}&quot;
-                    </p>
-                    <div className="flex items-center justify-between text-xs text-[#786665] mt-3 pt-2 border-t border-[#EDE4E1] break-all">
-                      <span className="break-all">@{postDetail.post.author?.username}</span>
-                      <span>{formatDateOnly(postDetail.post.createdAt)}</span>
+      {/* Post Detail Modal */}
+      <Modal
+        isOpen={!!selectedPostId}
+        onClose={() => setSelectedPostId(null)}
+        title="Post Details & Moderation"
+        subtitle={`Post ID: ${selectedPostId || ''}`}
+        size="lg"
+      >
+        {isDetailLoading ? (
+          <DetailSkeleton />
+        ) : isDetailError || !postDetail ? (
+          <div className="p-8 text-center space-y-3">
+            <AlertTriangle className="w-8 h-8 text-rose-500 mx-auto" />
+            <p className="text-sm font-bold text-[#231817]">Unable to load post details</p>
+            <button
+              type="button"
+              onClick={() => refetchDetail()}
+              className="px-4 py-2 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-xs font-semibold text-[#231817] cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {/* Post Media Gallery (Images + HLS Videos) */}
+            {postDetail.post.media && postDetail.post.media.length > 0 && (
+              <div className="grid grid-cols-1 gap-3">
+                {postDetail.post.media.map((m, idx) => {
+                  const f = m.file;
+                  if (!f) return null;
+                  const isVideo = Boolean(f.video || f.mimetype?.startsWith('video/'));
+                  return (
+                    <div
+                      key={f._id || idx}
+                      className="rounded-2xl overflow-hidden bg-[#FAF7F5] border border-[#EDE4E1]"
+                    >
+                      {isVideo ? (
+                        <HlsVideoPlayer file={f} />
+                      ) : f.location ? (
+                        <img
+                          src={f.location}
+                          alt={`Post media ${idx + 1}`}
+                          className="w-full max-h-96 object-contain bg-black/5"
+                        />
+                      ) : (
+                        <div className="h-40 flex items-center justify-center text-xs text-[#9A8785]">
+                          Media unavailable
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Caption & Author Header */}
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 p-4 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]">
+              <div className="space-y-2 flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant={postDetail.post.category}>{capitalize(postDetail.post.category)}</Badge>
+                  {postDetail.post.status === 'visible' ? (
+                    <Badge variant="visible">Visible</Badge>
+                  ) : (
+                    <Badge variant="removed">
+                      {postDetail.post.removedByAdmin ? 'Removed (Admin)' : 'Removed (Author)'}
+                    </Badge>
+                  )}
+                </div>
+
+                <p className="text-sm font-medium text-[#231817] leading-relaxed whitespace-pre-wrap">
+                  {postDetail.post.caption || 'No caption text'}
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#786665]">
+                  <span>
+                    Posted by{' '}
+                    <strong className="text-[#231817]">
+                      {postDetail.post.author?.name || 'Anonymous'}
+                    </strong>{' '}
+                    (@{postDetail.post.author?.username || 'unnamed'})
+                  </span>
+                  {postDetail.post.author?._id && (
+                    <Link
+                      href={`/dashboard/users?userId=${postDetail.post.author._id}`}
+                      className="inline-flex items-center gap-1 text-[#D93D26] font-semibold hover:underline"
+                    >
+                      Go to Author
+                      <ExternalLink className="w-3 h-3" />
+                    </Link>
+                  )}
+                  <span>· {formatDateTimeWithTz(postDetail.post.createdAt)}</span>
                 </div>
               </div>
 
-              {/* Status & Removal Details */}
-              <div className="flex items-center justify-between p-4 rounded-2xl bg-white border border-[#EDE4E1] gap-3">
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#786665] uppercase tracking-wider">
-                    Moderation Status
-                  </div>
-                  <div className="flex items-center gap-2 mt-1 flex-wrap">
-                    {postDetail.post.status === 'visible' ? (
-                      <Badge variant="visible">Visible</Badge>
-                    ) : (
-                      <Badge variant="removed">Removed by Admin</Badge>
-                    )}
-                    {postDetail.post.removalReason && (
-                      <span className="text-xs text-rose-700 font-medium break-all">
-                        Reason: {postDetail.post.removalReason}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
+              {/* Action Buttons */}
+              <div className="flex items-center gap-2 shrink-0">
                 {postDetail.post.status === 'visible' ? (
                   <button
-                    onClick={() => {
-                      resetRemoveForm();
-                      setRemoveModalPost(postDetail.post as unknown as ContentListItem);
-                    }}
-                    className="px-4 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+                    type="button"
+                    onClick={() =>
+                      setRemoveModalPost({
+                        _id: postDetail.post._id,
+                        captionPreview: postDetail.post.caption,
+                      } as ContentListItem)
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Remove Post
                   </button>
-                ) : (
-                  postDetail.post.removedByAdmin && (
-                    <button
-                      onClick={() => setRestoreModalPost(postDetail.post as unknown as ContentListItem)}
-                      className="px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs cursor-pointer"
+                ) : postDetail.post.removedByAdmin ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRestoreConfirmPost({
+                        _id: postDetail.post._id,
+                        captionPreview: postDetail.post.caption,
+                      } as ContentListItem)
+                    }
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Restore Post
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {postDetail.post.removalReason && (
+              <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900">
+                <span className="font-bold">Removal Reason: </span>
+                {postDetail.post.removalReason}
+              </div>
+            )}
+
+            {/* Reactions Breakdown & List */}
+            <div className="space-y-3">
+              <h5 className="text-xs font-bold text-[#786665] uppercase tracking-wider">
+                Reactions ({postDetail.reactionsPagination?.totalItems ?? 0})
+              </h5>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                {[
+                  { key: 'like', label: 'Likes', icon: ThumbsUp, color: 'text-blue-600 bg-blue-50' },
+                  { key: 'heart', label: 'Hearts', icon: Heart, color: 'text-rose-600 bg-rose-50' },
+                  { key: 'laugh', label: 'Laughs', icon: Laugh, color: 'text-amber-600 bg-amber-50' },
+                  { key: 'wow', label: 'Wow', icon: Sparkles, color: 'text-purple-600 bg-purple-50' },
+                  { key: 'sad', label: 'Sad', icon: Frown, color: 'text-sky-600 bg-sky-50' },
+                  { key: 'angry', label: 'Angry', icon: Flame, color: 'text-orange-600 bg-orange-50' },
+                ].map((r) => {
+                  const Icon = r.icon;
+                  const count =
+                    postDetail.post.reactionCounts?.[r.key as keyof typeof postDetail.post.reactionCounts] || 0;
+                  return (
+                    <div
+                      key={r.key}
+                      className="p-2.5 rounded-xl bg-white border border-[#EDE4E1] flex flex-col items-center text-center"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Restore Post
-                    </button>
-                  )
-                )}
+                      <div className={`p-1.5 rounded-lg mb-1 ${r.color}`}>
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="font-impact text-base text-[#231817]">{count}</span>
+                      <span className="text-[10px] text-[#786665] font-semibold">{r.label}</span>
+                    </div>
+                  );
+                })}
               </div>
 
-              {/* Reactions Breakdown Grid */}
-              <div className="space-y-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#786665]">
-                  Reactions Breakdown
-                </span>
-                <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <ThumbsUp className="w-5 h-5 text-blue-500" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.like ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Like</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <Heart className="w-5 h-5 text-rose-500 fill-rose-500" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.heart ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Heart</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <Laugh className="w-5 h-5 text-amber-500" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.laugh ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Laugh</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <Smile className="w-5 h-5 text-indigo-500" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.wow ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Wow</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <Frown className="w-5 h-5 text-blue-400" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.sad ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Sad</span>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-white border border-[#EDE4E1] text-center flex flex-col items-center justify-center">
-                    <Angry className="w-5 h-5 text-rose-600" />
-                    <div className="text-xs font-bold text-[#231817] mt-1.5">{postDetail.post.reactionCounts?.angry ?? 0}</div>
-                    <span className="text-[10px] text-[#786665]">Angry</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Comments List & Comment Moderation */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#786665]">
-                    Comments ({postDetail.post.commentCount})
-                  </span>
-                  <span className="text-[11px] text-[#9A8785]">Top-level comments</span>
-                </div>
-
-                {postDetail.comments && postDetail.comments.length > 0 ? (
-                  <div className="space-y-2.5">
-                    {postDetail.comments.map((c) => (
+              {postDetail.reactions && postDetail.reactions.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    {postDetail.reactions.map((react) => (
                       <div
-                        key={c._id}
-                        className="p-3.5 rounded-2xl bg-white border border-[#EDE4E1] flex items-start justify-between gap-3 group"
+                        key={react._id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF7F5] border border-[#EDE4E1] text-[11px]"
                       >
-                        <div className="space-y-1 min-w-0 flex-1 break-all">
-                          <div className="flex items-center gap-2 flex-wrap break-all">
-                            <span className="text-xs font-bold text-[#231817] break-all">
-                              {c.author?.name || 'Anonymous'}
+                        <span className="font-semibold text-[#231817]">
+                          @{react.user?.username || react.user?.name || 'user'}
+                        </span>
+                        <span className="text-[#786665]">({capitalize(react.type)})</span>
+                      </div>
+                    ))}
+                  </div>
+                  {postDetail.reactionsPagination && postDetail.reactionsPagination.totalPages > 1 && (
+                    <PaginationControls
+                      pagination={postDetail.reactionsPagination}
+                      onPageChange={setReactionsPage}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Comments & Replies */}
+            <div>
+              <h5 className="text-xs font-bold text-[#786665] uppercase tracking-wider mb-2.5">
+                Comments ({postDetail.post.commentCount})
+              </h5>
+              {postDetail.comments && postDetail.comments.length > 0 ? (
+                <div className="space-y-2.5">
+                  {postDetail.comments.map((c) => (
+                    <div
+                      key={c._id}
+                      className="p-3.5 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-[#231817]">
+                              @{c.author?.username || 'anonymous'}
                             </span>
-                            <span className="text-[11px] text-[#9A8785] break-all">@{c.author?.username}</span>
-                            <span className="text-[11px] text-[#9A8785]">• {formatDateTimeWithTz(c.createdAt)}</span>
+                            <span className="text-[11px] text-[#9A8785]">
+                              {formatDateTimeWithTz(c.createdAt)}
+                            </span>
                           </div>
-                          <p className="text-xs text-[#231817] leading-relaxed break-all">{c.text}</p>
-                          {c.replyCount > 0 && (
-                            <span className="text-[10px] font-semibold text-[#786665] bg-[#FAF7F5] px-2 py-0.5 rounded-md inline-block">
-                              {c.replyCount} {c.replyCount === 1 ? 'reply' : 'replies'}
-                            </span>
-                          )}
+                          <p className="text-xs text-[#231817] mt-1 leading-relaxed break-words">
+                            {c.text}
+                          </p>
                         </div>
+
                         <button
-                          onClick={() => setCommentToDelete({ id: c._id, text: c.text })}
-                          className="p-1.5 rounded-lg text-[#9A8785] hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0 cursor-pointer"
-                          title="Delete Comment"
+                          type="button"
+                          onClick={() => setCommentToDelete(c)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 shrink-0 transition-colors cursor-pointer"
+                          title="Remove Comment"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="p-6 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1] text-center text-xs text-[#786665]">
-                    No comments posted yet.
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </Modal>
 
-        {/* Remove Post Confirmation Modal (Validated with RHF & Zod) */}
-        <Modal
-          isOpen={!!removeModalPost}
-          onClose={() => setRemoveModalPost(null)}
-          size="md"
-          title="Remove Post from Refrigerator App"
-          description="Are you sure you want to remove this post? It will vanish from feeds and discovery."
-        >
-          <form onSubmit={handleRemoveSubmit(onConfirmRemovePost)} className="space-y-4" noValidate>
-            <div className="p-4 bg-[#FAF7F5] rounded-2xl border border-[#EDE4E1] space-y-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-[#786665]">
-                Immediate Application Impact
-              </div>
-              <ul className="space-y-1.5 text-xs text-[#231817]">
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-500 font-bold">•</span>
-                  <span>The post and its comments/reactions disappear from everyone&apos;s mobile feeds.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-500 font-bold">•</span>
-                  <span>The author is automatically notified with the removal reason.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-500 font-bold">•</span>
-                  <span>The author keeps any refrigerator magnets already earned from this post.</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-rose-500 font-bold">•</span>
-                  <span>Can be restored later by a superadmin if needed.</span>
-                </li>
-              </ul>
-            </div>
+                      <CommentRepliesPanel comment={c} onDeleteReply={(rep) => setCommentToDelete(rep)} />
+                    </div>
+                  ))}
 
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-[#231817]">
-                <label htmlFor="removal-reason">
-                  Removal Reason (Sent to Author) <span className="text-rose-500">*</span>
-                </label>
-                <span className="text-[#9A8785]">
-                  {removeReasonValue.length}/500
-                </span>
-              </div>
-              <textarea
-                id="removal-reason"
-                {...registerRemove('reason')}
-                placeholder="e.g. Violates community standards on inappropriate content"
-                maxLength={500}
-                rows={3}
-                className="w-full p-3 bg-white border border-[#EDE4E1] hover:border-[#FFB1A2] focus:border-[#FF644E] focus:ring-4 focus:ring-[#FF644E]/10 rounded-2xl text-sm text-[#231817] outline-none transition-all resize-none"
-              />
-              {removeErrors.reason && (
-                <p className="text-xs text-rose-600 font-medium pl-1">
-                  {removeErrors.reason.message}
-                </p>
+                  {postDetail.commentsPagination && postDetail.commentsPagination.totalPages > 1 && (
+                    <PaginationControls
+                      pagination={postDetail.commentsPagination}
+                      onPageChange={setCommentsPage}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1] text-center text-xs text-[#9A8785] italic">
+                  No comments posted yet.
+                </div>
               )}
             </div>
+          </div>
+        )}
+      </Modal>
 
-            <div className="pt-4 border-t border-[#EDE4E1] flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setRemoveModalPost(null)}
-                className="px-5 py-2.5 rounded-full border border-[#EDE4E1] text-[#786665] hover:text-[#231817] font-semibold text-sm cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={removeMutation.isPending}
-                className="px-6 py-2.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white font-semibold text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                Remove Post
-              </button>
-            </div>
-          </form>
-        </Modal>
+      {/* Remove Post Modal (Optional Reason per §7.3) */}
+      <Modal
+        isOpen={!!removeModalPost}
+        onClose={() => {
+          setRemoveModalPost(null);
+          resetRemoveForm();
+        }}
+        title="Remove Post"
+        subtitle="Hide this post immediately across all user feeds."
+        size="md"
+      >
+        <form onSubmit={handleRemoveSubmit(onConfirmRemove)} className="space-y-4">
+          <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 text-xs text-rose-900 space-y-1">
+            <p className="font-bold flex items-center gap-1.5 text-rose-800">
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+              Immediate effects:
+            </p>
+            <p className="text-[11px]">
+              The post, comments, and reactions disappear for all users, and the author receives a removal notification. Any magnet earned from this post is kept.
+            </p>
+          </div>
 
-        {/* Restore Post Confirmation Modal */}
-        <ConfirmationModal
-          isOpen={!!restoreModalPost}
-          onClose={() => setRestoreModalPost(null)}
-          onConfirm={() =>
-            restoreModalPost && restoreMutation.mutateAsync(restoreModalPost._id)
-          }
-          title="Restore Post to Feeds"
-          description="Make this post visible again in the mobile app. Its comments and reactions will also become accessible."
-          confirmLabel="Restore Post"
-          confirmVariant="success"
-          isLoading={restoreMutation.isPending}
-        />
+          <div>
+            <label htmlFor="remove-reason" className="block text-xs font-bold text-[#231817] mb-1.5">
+              Removal Reason (optional)
+            </label>
+            <textarea
+              id="remove-reason"
+              rows={3}
+              {...registerRemove('reason')}
+              placeholder="e.g., Violates community guidelines..."
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-sm text-[#231817] placeholder:text-[#9A8785] focus:outline-none focus:border-[#FF644E]"
+            />
+            {removeErrors.reason && (
+              <p className="text-xs font-medium text-rose-600 mt-1">{removeErrors.reason.message}</p>
+            )}
+          </div>
 
-        {/* Delete Comment Confirmation Modal */}
-        <ConfirmationModal
-          isOpen={!!commentToDelete}
-          onClose={() => setCommentToDelete(null)}
-          onConfirm={() =>
-            commentToDelete && deleteCommentMutation.mutateAsync(commentToDelete.id)
-          }
-          title="Delete Comment"
-          description={`Permanently remove comment: "${commentToDelete?.text}"? The post and its other comments will remain intact.`}
-          confirmLabel="Delete Comment"
-          confirmVariant="danger"
-          isLoading={deleteCommentMutation.isPending}
-        />
-      </main>
+          <div className="flex items-center justify-end gap-3 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRemoveModalPost(null);
+                resetRemoveForm();
+              }}
+              className="px-4 py-2 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] hover:bg-[#FAF7F5] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={removeMutation.isPending}
+              className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {removeMutation.isPending && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Remove Post
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Restore Post Confirmation */}
+      <ConfirmationModal
+        isOpen={!!restoreConfirmPost}
+        onClose={() => setRestoreConfirmPost(null)}
+        onConfirm={() => {
+          if (restoreConfirmPost) restoreMutation.mutate(restoreConfirmPost._id);
+        }}
+        title="Restore Post?"
+        description="This post will become visible again across all user feeds and clear the stored removal reason."
+        confirmLabel="Restore Post"
+        confirmVariant="primary"
+        isLoading={restoreMutation.isPending}
+      />
+
+      {/* Delete Comment / Reply Confirmation */}
+      <ConfirmationModal
+        isOpen={!!commentToDelete}
+        onClose={() => setCommentToDelete(null)}
+        onConfirm={() => {
+          if (commentToDelete) deleteCommentMutation.mutate(commentToDelete._id);
+        }}
+        title={commentToDelete?.parentComment ? 'Remove Reply?' : 'Remove Comment?'}
+        description={`Are you sure you want to remove "${commentToDelete?.text || ''}"? If this is a top-level comment, its replies will also be removed.`}
+        confirmLabel="Remove"
+        confirmVariant="danger"
+        isLoading={deleteCommentMutation.isPending}
+      />
     </div>
   );
 }
 
 export default function ContentPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-[#786665]">Loading content moderation...</div>}>
+    <Suspense fallback={<div className="p-8 text-xs text-[#786665]">Loading content moderation...</div>}>
       <ContentPageContent />
     </Suspense>
   );

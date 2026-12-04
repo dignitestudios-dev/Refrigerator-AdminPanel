@@ -16,6 +16,7 @@ export interface ModalProps {
   onClose: () => void;
   title?: ReactNode;
   description?: string;
+  subtitle?: string;
   children: ReactNode;
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
@@ -27,24 +28,26 @@ export function Modal({
   onClose,
   title,
   description,
+  subtitle,
   children,
   footer,
   size = 'md',
   className,
 }: ModalProps) {
+  const effectiveDescription = description ?? subtitle;
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size={size} className={className}>
-        {(title || description) && (
+        {(title || effectiveDescription) && (
           <DialogHeader>
             {title && (
               <DialogTitle className="text-lg font-bold text-[#231817] leading-snug break-all">
                 {title}
               </DialogTitle>
             )}
-            {description && (
+            {effectiveDescription && (
               <DialogDescription className="text-xs sm:text-sm text-[#786665] break-all">
-                {description}
+                {effectiveDescription}
               </DialogDescription>
             )}
           </DialogHeader>

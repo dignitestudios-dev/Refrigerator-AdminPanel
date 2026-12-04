@@ -4,28 +4,43 @@ import { cleanParams } from '@/lib/utils';
 import { getAuthCookie, removeAuthCookie } from '@/lib/cookies';
 import {
   DashboardStats,
+  UserGrowth,
+  GrowthInterval,
   UserListData,
+  UserSortBy,
   UserDetail,
+  UserFriendsData,
+  UserBlocksData,
+  UserStatusHistoryData,
   ContentListData,
   ContentDetail,
+  CommentRepliesData,
+  RemoveCommentResult,
   AdminNotification,
   Pagination,
   ReportListData,
   ReportDetailData,
   CreateNotificationBody,
+  UpdateDraftBody,
+  SendDraftBody,
+  SendDraftResult,
   ResolveReportBody,
   VideoPipelineHealth,
   LoginData,
-  ApiSuccess
+  AdminMe,
+  AuditLogData,
+  AuditEntityType,
+  SignUpMethod,
+  ApiSuccess,
 } from '@/types/api';
 
-// Base URL: http://3.19.40.79:3005 without trailing slash
+// Base URL without trailing slash
 const rawBaseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://3.19.40.79:3005';
 const BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
 export const apiClient = axios.create({
   baseURL: BASE_URL,
-  timeout: 10000,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -42,7 +57,7 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-// Interceptor: Handle 401 globally, clearing session and redirecting (except login & otp routes)
+// Interceptor: Handle 401 globally, clearing session and redirecting (except auth routes)
 apiClient.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error: AxiosError<{ message?: string; error?: { path: string; message: string }[] }>) => {
@@ -51,12 +66,18 @@ apiClient.interceptors.response.use(
 
     if (typeof window !== 'undefined' && status === 401) {
       const url = error.config?.url || '';
-      // Don't auto-redirect on login or auth password reset failures
-      if (!url.includes('/admin/auth/login') && !url.includes('/auth/')) {
+      const isPublicAuth =
+        url.includes('/admin/auth/login') ||
+        url.includes('/admin/auth/forgot-password') ||
+        url.includes('/admin/auth/reset-password') ||
+        url.includes('/auth/');
+      if (!isPublicAuth) {
         removeAuthCookie();
         sessionStorage.removeItem('adminToken');
         sessionStorage.removeItem('adminUser');
-        window.location.assign('/login?reason=' + encodeURIComponent(message || 'Session expired. Please log in again.'));
+        window.location.assign(
+          '/login?reason=' + encodeURIComponent(message || 'Session expired. Please log in again.')
+        );
       }
     }
     return Promise.reject(error);
@@ -65,15 +86,35 @@ apiClient.interceptors.response.use(
 
 // ----------------- API Services -----------------
 
-// Module 1: Auth
+// Module 1: Auth, Profile & Audit Logs
 export const authApi = {
   login: async (email: string, password: string): Promise<ApiSuccess<LoginData>> => {
     const res = await apiClient.post<ApiSuccess<LoginData>>('/admin/auth/login', { email, password });
     return res.data;
   },
 
+  logout: async (): Promise<ApiSuccess<null>> => {
+    const res = await apiClient.post<ApiSuccess<null>>('/admin/auth/logout');
+    return res.data;
+  },
+
+  getMe: async (): Promise<AdminMe> => {
+    const res = await apiClient.get<ApiSuccess<AdminMe>>('/admin/me');
+    return res.data.data;
+  },
+
+  updateMe: async (name: string): Promise<ApiSuccess<AdminMe>> => {
+    const res = await apiClient.patch<ApiSuccess<AdminMe>>('/admin/me', { name });
+    return res.data;
+  },
+
   forgotPassword: async (email: string): Promise<ApiSuccess<null>> => {
     const res = await apiClient.post<ApiSuccess<null>>('/admin/auth/forgot-password', { email });
+    return res.data;
+  },
+
+  resetPasswordByLink: async (token: string, password: string): Promise<ApiSuccess<null>> => {
+    const res = await apiClient.post<ApiSuccess<null>>('/admin/auth/reset-password', { token, password });
     return res.data;
   },
 
@@ -93,22 +134,49 @@ export const authApi = {
   },
 };
 
-// Module 2: Dashboard Analytics
-export const analyticsApi = {
-  getStats: async (): Promise<DashboardStats> => {
-    const res = await apiClient.get<ApiSuccess<DashboardStats>>('/admin/analytics/stats');
+export const auditLogsApi = {
+  getLogs: async (params: {
+    page?: number;
+    limit?: number;
+    adminId?: string;
+    action?: string;
+    entityType?: AuditEntityType;
+    entityId?: string;
+    search?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    timezone?: string;
+  }): Promise<AuditLogData> => {
+    const cleaned = cleanParams(params);
+    const res = await apiClient.get<ApiSuccess<AuditLogData>>('/admin/audit-logs', { params: cleaned });
     return res.data.data;
   },
 
-  getBlockedUsersCount: async (): Promise<number> => {
-    try {
-      const res = await apiClient.get<ApiSuccess<UserListData>>('/admin/users', {
-        params: { isDeactivatedByAdmin: 'true', limit: 1 },
-      });
-      return res.data?.data?.pagination?.totalItems ?? 0;
-    } catch {
-      return 0;
-    }
+  getActions: async (): Promise<string[]> => {
+    const res = await apiClient.get<ApiSuccess<{ actions: string[] }>>('/admin/audit-logs/actions');
+    return res.data.data.actions || [];
+  },
+};
+
+// Module 2: Dashboard Analytics
+export const analyticsApi = {
+  getStats: async (timezone?: string): Promise<DashboardStats> => {
+    const res = await apiClient.get<ApiSuccess<DashboardStats>>('/admin/analytics/stats', {
+      params: cleanParams({ timezone }),
+    });
+    return res.data.data;
+  },
+
+  getUserGrowth: async (params: {
+    from?: string;
+    to?: string;
+    interval?: GrowthInterval;
+    timezone?: string;
+  }): Promise<UserGrowth> => {
+    const res = await apiClient.get<ApiSuccess<UserGrowth>>('/admin/analytics/user-growth', {
+      params: cleanParams(params),
+    });
+    return res.data.data;
   },
 };
 
@@ -121,7 +189,11 @@ export const usersApi = {
     isDeactivatedByAdmin?: string;
     isProfileCompleted?: string;
     showDeleted?: string;
-    sortBy?: 'createdAt' | 'name';
+    method?: SignUpMethod;
+    joinedFrom?: string;
+    joinedTo?: string;
+    timezone?: string;
+    sortBy?: UserSortBy;
     sortOrder?: 'asc' | 'desc';
   }): Promise<UserListData> => {
     const cleaned = cleanParams(params);
@@ -134,9 +206,41 @@ export const usersApi = {
     return res.data.data;
   },
 
-  updateStatus: async (userId: string, action: 'activate' | 'deactivate', reason?: string): Promise<ApiSuccess<null>> => {
-    const payload = action === 'deactivate' ? { action, reason } : { action };
-    const res = await apiClient.patch<ApiSuccess<null>>(`/admin/users/${userId}/status`, cleanParams(payload));
+  getUserFriends: async (userId: string, params?: { page?: number; limit?: number }): Promise<UserFriendsData> => {
+    const res = await apiClient.get<ApiSuccess<UserFriendsData>>(`/admin/users/${userId}/friends`, {
+      params: cleanParams(params || {}),
+    });
+    return res.data.data;
+  },
+
+  getUserBlocks: async (
+    userId: string,
+    params?: { direction?: 'blocked' | 'blockedBy'; page?: number; limit?: number }
+  ): Promise<UserBlocksData> => {
+    const res = await apiClient.get<ApiSuccess<UserBlocksData>>(`/admin/users/${userId}/blocks`, {
+      params: cleanParams(params || {}),
+    });
+    return res.data.data;
+  },
+
+  getUserStatusHistory: async (
+    userId: string,
+    params?: { page?: number; limit?: number }
+  ): Promise<UserStatusHistoryData> => {
+    const res = await apiClient.get<ApiSuccess<UserStatusHistoryData>>(`/admin/users/${userId}/status-history`, {
+      params: cleanParams(params || {}),
+    });
+    return res.data.data;
+  },
+
+  updateStatus: async (
+    userId: string,
+    action: 'activate' | 'deactivate',
+    reason?: string
+  ): Promise<ApiSuccess<null>> => {
+    const trimmed = reason?.trim();
+    const payload = action === 'deactivate' && trimmed ? { action, reason: trimmed } : { action };
+    const res = await apiClient.patch<ApiSuccess<null>>(`/admin/users/${userId}/status`, payload);
     return res.data;
   },
 
@@ -147,7 +251,7 @@ export const usersApi = {
 
   getUserRemovedPosts: async (userId: string): Promise<ContentListData> => {
     const res = await apiClient.get<ApiSuccess<ContentListData>>('/admin/content/posts', {
-      params: { author: userId, status: 'removed' },
+      params: { author: userId, status: 'removed', limit: 20 },
     });
     return res.data.data;
   },
@@ -170,19 +274,45 @@ export const contentApi = {
     return res.data.data;
   },
 
-  getPostDetail: async (postId: string): Promise<ContentDetail> => {
-    const res = await apiClient.get<ApiSuccess<ContentDetail>>(`/admin/content/posts/${postId}`);
+  getPostDetail: async (
+    postId: string,
+    params?: {
+      commentsPage?: number;
+      commentsLimit?: number;
+      reactionsPage?: number;
+      reactionsLimit?: number;
+    }
+  ): Promise<ContentDetail> => {
+    const res = await apiClient.get<ApiSuccess<ContentDetail>>(`/admin/content/posts/${postId}`, {
+      params: cleanParams(params || {}),
+    });
     return res.data.data;
   },
 
-  updatePostStatus: async (postId: string, action: 'remove' | 'restore', reason?: string): Promise<ApiSuccess<null>> => {
-    const payload = action === 'remove' ? { action, reason } : { action };
-    const res = await apiClient.patch<ApiSuccess<null>>(`/admin/content/posts/${postId}/status`, cleanParams(payload));
+  getCommentReplies: async (
+    commentId: string,
+    params?: { page?: number; limit?: number }
+  ): Promise<CommentRepliesData> => {
+    const res = await apiClient.get<ApiSuccess<CommentRepliesData>>(
+      `/admin/content/comments/${commentId}/replies`,
+      { params: cleanParams(params || {}) }
+    );
+    return res.data.data;
+  },
+
+  updatePostStatus: async (
+    postId: string,
+    action: 'remove' | 'restore',
+    reason?: string
+  ): Promise<ApiSuccess<null>> => {
+    const trimmed = reason?.trim();
+    const payload = action === 'remove' && trimmed ? { action, reason: trimmed } : { action };
+    const res = await apiClient.patch<ApiSuccess<null>>(`/admin/content/posts/${postId}/status`, payload);
     return res.data;
   },
 
-  deleteComment: async (commentId: string): Promise<ApiSuccess<null>> => {
-    const res = await apiClient.delete<ApiSuccess<null>>(`/admin/content/comments/${commentId}`);
+  deleteComment: async (commentId: string): Promise<ApiSuccess<RemoveCommentResult>> => {
+    const res = await apiClient.delete<ApiSuccess<RemoveCommentResult>>(`/admin/content/comments/${commentId}`);
     return res.data;
   },
 };
@@ -199,11 +329,12 @@ export const notificationsApi = {
     sortOrder?: 'asc' | 'desc';
   }): Promise<{ notifications: AdminNotification[]; pagination: Pagination }> => {
     const cleaned = cleanParams(params);
-    const res = await apiClient.get<{ success: boolean; message: string; data: AdminNotification[]; pagination: Pagination }>(
-      '/admin/notifications',
-      { params: cleaned }
-    );
-    // Envelope for notifications: data is an array, pagination is a top-level sibling
+    const res = await apiClient.get<{
+      success: boolean;
+      message: string;
+      data: AdminNotification[];
+      pagination: Pagination;
+    }>('/admin/notifications', { params: cleaned });
     return {
       notifications: res.data.data || [],
       pagination: res.data.pagination || {
@@ -215,10 +346,44 @@ export const notificationsApi = {
     };
   },
 
-  createNotification: async (body: CreateNotificationBody): Promise<ApiSuccess<{ notificationContentId: string }>> => {
+  getNotificationDetail: async (notificationId: string): Promise<AdminNotification> => {
+    const res = await apiClient.get<ApiSuccess<AdminNotification>>(`/admin/notifications/${notificationId}`);
+    return res.data.data;
+  },
+
+  createNotification: async (
+    body: CreateNotificationBody
+  ): Promise<ApiSuccess<{ notificationContentId: string }>> => {
     const res = await apiClient.post<ApiSuccess<{ notificationContentId: string }>>(
       '/admin/notifications',
       cleanParams(body as unknown as Record<string, unknown>)
+    );
+    return res.data;
+  },
+
+  updateDraft: async (
+    notificationId: string,
+    body: UpdateDraftBody
+  ): Promise<ApiSuccess<AdminNotification>> => {
+    // Preserve explicit null on targetAudience; strip only undefined
+    const payload = Object.fromEntries(
+      Object.entries(body).filter(([, v]) => v !== undefined)
+    );
+    const res = await apiClient.patch<ApiSuccess<AdminNotification>>(
+      `/admin/notifications/${notificationId}`,
+      payload
+    );
+    return res.data;
+  },
+
+  sendDraft: async (
+    notificationId: string,
+    body?: SendDraftBody
+  ): Promise<ApiSuccess<SendDraftResult>> => {
+    const payload = body?.scheduledAt ? { scheduledAt: body.scheduledAt } : undefined;
+    const res = await apiClient.post<ApiSuccess<SendDraftResult>>(
+      `/admin/notifications/${notificationId}/send`,
+      payload
     );
     return res.data;
   },
@@ -244,6 +409,10 @@ export const reportsApi = {
     status?: 'pending' | 'under_review' | 'resolved' | 'dismissed';
     reason?: string;
     search?: string;
+    reportedUserId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    timezone?: string;
   }): Promise<ReportListData> => {
     const cleaned = cleanParams(params);
     const res = await apiClient.get<ApiSuccess<ReportListData>>('/admin/reports', { params: cleaned });

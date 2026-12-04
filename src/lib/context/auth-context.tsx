@@ -3,6 +3,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { AdminUser } from '@/types/api';
 import { authApi } from '@/lib/api/client';
 import { setAuthCookie, getAuthCookie, removeAuthCookie } from '@/lib/cookies';
@@ -14,6 +15,7 @@ interface AuthContextType {
   isLoading: boolean;
   login: (email: string, password: string) => Promise<void>;
   logout: (reason?: string) => void;
+  updateAdminName: (name: string) => Promise<void>;
   showIdleWarning: boolean;
   dismissIdleWarning: () => void;
 }
@@ -25,62 +27,90 @@ const WARN_TIMEOUT_MS = 25 * 60 * 1000; // 25 minutes warning modal
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { success, error, info } = useToast();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [showIdleWarning, setShowIdleWarning] = useState<boolean>(false);
 
-  // Initialize auth state from cookies & storage on mount
+  // Initialize auth state from cookies & storage on mount, then hydrate from GET /admin/me
   useEffect(() => {
-    try {
-      const cookieToken = getAuthCookie();
-      const storedToken = sessionStorage.getItem('adminToken');
-      const storedAdmin = sessionStorage.getItem('adminUser');
-      const activeToken = cookieToken || storedToken;
+    let cancelled = false;
+    const init = async () => {
+      try {
+        const cookieToken = getAuthCookie();
+        const storedToken = sessionStorage.getItem('adminToken');
+        const storedAdmin = sessionStorage.getItem('adminUser');
+        const activeToken = cookieToken || storedToken;
 
-      if (activeToken) {
-        // Keep both storage and cookie in sync
-        setToken(activeToken);
-        if (!cookieToken) {
-          setAuthCookie(activeToken);
+        if (activeToken) {
+          setToken(activeToken);
+          if (!cookieToken) setAuthCookie(activeToken);
+          if (!storedToken) sessionStorage.setItem('adminToken', activeToken);
+          if (storedAdmin) {
+            setAdmin(JSON.parse(storedAdmin));
+          }
+          try {
+            const me = await authApi.getMe();
+            if (!cancelled && me) {
+              const hydrated: AdminUser = {
+                id: me.id,
+                email: me.email,
+                name: me.name ?? null,
+                role: me.role,
+              };
+              setAdmin(hydrated);
+              sessionStorage.setItem('adminUser', JSON.stringify(hydrated));
+            }
+          } catch {
+            // 401 is handled by axios interceptor; keep stored admin if transient error
+          }
+        } else {
+          setToken(null);
+          setAdmin(null);
+          removeAuthCookie();
+          sessionStorage.removeItem('adminToken');
+          sessionStorage.removeItem('adminUser');
         }
-        if (!storedToken) {
-          sessionStorage.setItem('adminToken', activeToken);
+      } catch (e) {
+        console.error('Error reading auth state from storage/cookies', e);
+      } finally {
+        if (!cancelled) setIsLoading(false);
+      }
+    };
+    init();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const logout = useCallback(
+    async (reason?: string) => {
+      try {
+        // Retire session on server; ignore network/401 errors since we are leaving anyway
+        if (getAuthCookie() || sessionStorage.getItem('adminToken')) {
+          await authApi.logout().catch(() => {});
         }
-        if (storedAdmin) {
-          setAdmin(JSON.parse(storedAdmin));
-        }
-      } else {
-        setToken(null);
-        setAdmin(null);
+      } finally {
         removeAuthCookie();
         sessionStorage.removeItem('adminToken');
         sessionStorage.removeItem('adminUser');
+        queryClient.clear();
+        setToken(null);
+        setAdmin(null);
+        setShowIdleWarning(false);
+        if (reason) {
+          info(reason);
+          router.push(`/login?reason=${encodeURIComponent(reason)}`);
+        } else {
+          success('Logged out successfully');
+          router.push('/login');
+        }
       }
-    } catch (e) {
-      console.error('Error reading auth state from storage/cookies', e);
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
-
-  const logout = useCallback((reason?: string) => {
-    // Clear cookies for proxy.ts route protection
-    removeAuthCookie();
-    sessionStorage.removeItem('adminToken');
-    sessionStorage.removeItem('adminUser');
-    setToken(null);
-    setAdmin(null);
-    setShowIdleWarning(false);
-    if (reason) {
-      info(reason);
-      router.push(`/login?reason=${encodeURIComponent(reason)}`);
-    } else {
-      success('Logged out successfully');
-      router.push('/login');
-    }
-  }, [router, info, success]);
+    },
+    [router, queryClient, info, success]
+  );
 
   const login = async (email: string, password: string) => {
     try {
@@ -88,7 +118,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (res.success && res.data) {
         const { token: receivedToken, admin: receivedAdmin } = res.data;
 
-        // Save token in cookie for proxy.ts and in storage for client queries
         setAuthCookie(receivedToken);
         sessionStorage.setItem('adminToken', receivedToken);
         sessionStorage.setItem('adminUser', JSON.stringify(receivedAdmin));
@@ -108,7 +137,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Idle timeout tracking
+  const updateAdminName = async (name: string) => {
+    const res = await authApi.updateMe(name);
+    if (res.success && res.data) {
+      const updated: AdminUser = {
+        id: res.data.id,
+        email: res.data.email,
+        name: res.data.name,
+        role: res.data.role,
+      };
+      setAdmin(updated);
+      sessionStorage.setItem('adminUser', JSON.stringify(updated));
+      success(res.message || 'Profile updated');
+    }
+  };
+
+  // Idle timeout tracking (client-side so polling does not mask inactivity)
   useEffect(() => {
     if (!token) return;
 
@@ -157,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isLoading,
         login,
         logout,
+        updateAdminName,
         showIdleWarning,
         dismissIdleWarning,
       }}
