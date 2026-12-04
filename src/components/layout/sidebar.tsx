@@ -12,6 +12,7 @@ import {
   Bell,
   ShieldAlert,
   Activity,
+  History,
   LogOut,
   ChevronsUpDown,
   PanelLeftClose,
@@ -103,6 +104,11 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
     {
       title: 'System',
       items: [
+        {
+          label: 'Audit Logs',
+          href: '/dashboard/audit-logs',
+          icon: History,
+        },
         {
           label: 'Pipeline Health',
           href: '/dashboard/pipeline',
@@ -339,7 +345,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                   </div>
                   <div className={cn("min-w-0", isCollapsed && "md:hidden")}>
                     <div className="text-xs font-semibold text-[#231817] truncate">
-                      {admin?.email || 'admin@refrigeratorapp.com'}
+                      {admin?.name || admin?.email || 'admin@refrigeratorapp.com'}
                     </div>
                     <div className="text-[11px] text-[#786665] font-medium truncate">
                       Superadmin

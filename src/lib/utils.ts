@@ -84,3 +84,14 @@ export function capitalize(str?: string | null): string {
   if (!str) return '';
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
+
+/**
+ * Returns the admin's IANA timezone (e.g., "Asia/Karachi", "America/New_York")
+ */
+export function getBrowserTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
