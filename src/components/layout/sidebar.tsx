@@ -109,11 +109,11 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
           href: '/dashboard/audit-logs',
           icon: History,
         },
-        {
-          label: 'Pipeline Health',
-          href: '/dashboard/pipeline',
-          icon: Activity,
-        },
+        // {
+        //   label: 'Pipeline Health',
+        //   href: '/dashboard/pipeline',
+        //   icon: Activity,
+        // },
       ],
     },
   ];
