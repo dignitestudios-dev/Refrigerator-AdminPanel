@@ -37,7 +37,12 @@ export const resetPasswordSchema = z
     newPassword: z
       .string()
       .min(1, 'Password is required')
-      .min(8, 'Password must be at least 8 characters long'),
+      .min(8, 'Password must be at least 8 characters long')
+      .max(128, 'Password must be no more than 128 characters long')
+      .regex(/[a-z]/, 'Password must include at least one lowercase letter')
+      .regex(/[A-Z]/, 'Password must include at least one uppercase letter')
+      .regex(/\d/, 'Password must include at least one number')
+      .regex(/[^A-Za-z0-9]/, 'Password must include at least one special character'),
     confirmPassword: z
       .string()
       .min(1, 'Please confirm your password'),

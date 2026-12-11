@@ -8,6 +8,7 @@ import { AdminUser } from '@/types/api';
 import { authApi } from '@/lib/api/client';
 import { setAuthCookie, getAuthCookie, removeAuthCookie } from '@/lib/cookies';
 import { useToast } from './toast-context';
+import { stripEmojis } from '@/lib/utils';
 
 interface AuthContextType {
   admin: AdminUser | null;
@@ -138,6 +139,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updateAdminName = async (name: string) => {
+    if (stripEmojis(name) !== name) {
+      throw new Error('Display name cannot contain emojis.');
+    }
     const res = await authApi.updateMe(name);
     if (res.success && res.data) {
       const updated: AdminUser = {

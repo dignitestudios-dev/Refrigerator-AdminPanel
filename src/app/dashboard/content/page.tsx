@@ -575,6 +575,7 @@ function ContentPageContent() {
                 <input
                   type="date"
                   value={dateTo}
+                  min={dateFrom || undefined}
                   onChange={(e) => {
                     setDateTo(e.target.value);
                     setPage(1);

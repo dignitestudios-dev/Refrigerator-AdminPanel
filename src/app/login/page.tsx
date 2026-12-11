@@ -45,7 +45,11 @@ function LoginFormContent() {
   >('login');
   const [activeEmail, setActiveEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(reasonParam);
+  const [errorMessage, setErrorMessage] = useState<string | null>(
+    reasonParam && /unauthorized\s*[-:]?\s*no token provided/i.test(reasonParam)
+      ? null
+      : reasonParam
+  );
 
   // Form 1: Login Form
   const {
@@ -109,12 +113,7 @@ function LoginFormContent() {
     try {
       await login(data.email, data.password);
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } }; message?: string })
-          ?.response?.data?.message ||
-        (err as { message?: string })?.message ||
-        'Invalid email or password';
-      setErrorMessage(msg);
+      setErrorMessage('Invalid email or password');
     }
   };
 

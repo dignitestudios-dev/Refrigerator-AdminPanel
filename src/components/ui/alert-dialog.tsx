@@ -84,7 +84,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Title
     ref={ref}
-    className={cn('text-lg font-bold text-[#231817] break-all', className)}
+    className={cn('text-lg font-bold text-[#231817] break-words', className)}
     {...props}
   />
 ));
@@ -96,7 +96,7 @@ const AlertDialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Description
     ref={ref}
-    className={cn('text-sm text-[#786665] leading-relaxed break-all', className)}
+    className={cn('text-sm text-[#786665] leading-relaxed break-words', className)}
     {...props}
   />
 ));

@@ -62,6 +62,13 @@ export default function DashboardPage() {
   const [chartMetric, setChartMetric] = useState<'newUsers' | 'totalUsers'>('newUsers');
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
+  const formatChartDate = (date: string, options: Intl.DateTimeFormatOptions) => {
+    const [year, month, day] = date.split('-').map(Number);
+    return new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', ...options }).format(
+      new Date(Date.UTC(year, month - 1, day))
+    );
+  };
+
   const {
     data: stats,
     isLoading,
@@ -118,8 +125,11 @@ export default function DashboardPage() {
   const maxVal = Math.max(1, ...chartValues);
   const minVal = chartMetric === 'totalUsers' ? Math.min(...chartValues, 0) : 0;
   const rangeVal = Math.max(1, maxVal - minVal);
+  const yAxisTicks = Array.from(new Set(
+    [0, 0.25, 0.5, 0.75, 1].map((t) => Math.round(minVal + t * rangeVal))
+  )).sort((a, b) => a - b);
 
-  const svgWidth = 720;
+  const svgWidth = 1200;
   const svgHeight = 220;
   const padLeft = 40;
   const padRight = 16;
@@ -347,7 +357,7 @@ export default function DashboardPage() {
         </div>
 
         {/* User Growth Line Chart (§5) */}
-        <div className="bg-white rounded-3xl p-6 border border-[#EDE4E1] shadow-xs space-y-5">
+        <div className="w-full min-w-0 bg-white rounded-3xl p-6 border border-[#EDE4E1] shadow-xs space-y-5">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="p-2.5 rounded-xl bg-[#FFF0ED] text-[#FF644E] shrink-0">
@@ -359,7 +369,7 @@ export default function DashboardPage() {
                 </h4>
                 <p className="text-xs text-[#786665] mt-0.5">
                   {growthData
-                    ? `${growthData.totalNewUsers} new users in this period (${growthData.from} to ${growthData.to})`
+                  ? `${growthData.totalNewUsers} new users in this period (${formatChartDate(growthData.from, { month: 'short', day: 'numeric', year: 'numeric' })} to ${formatChartDate(growthData.to, { month: 'short', day: 'numeric', year: 'numeric' })})`
                     : 'Signups and cumulative non-deleted users'}
                 </p>
               </div>
@@ -447,27 +457,10 @@ export default function DashboardPage() {
               No growth data for this range.
             </div>
           ) : (
-            <div className="relative">
-              {hoveredIdx !== null && coords[hoveredIdx] && (
-                <div className="mb-2 flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-xs">
-                  <span className="font-semibold text-[#231817]">
-                    Bucket starting {coords[hoveredIdx].point.date}
-                  </span>
-                  <div className="flex items-center gap-4">
-                    <span className="text-[#D93D26] font-bold">
-                      New: {coords[hoveredIdx].point.newUsers}
-                    </span>
-                    <span className="text-[#786665] font-semibold">
-                      Total: {coords[hoveredIdx].point.totalUsers}
-                    </span>
-                  </div>
-                </div>
-              )}
-
+            <div className="relative" onMouseLeave={() => setHoveredIdx(null)}>
               <svg
                 viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-                className="w-full h-56 overflow-visible"
-                onMouseLeave={() => setHoveredIdx(null)}
+                className="block w-full h-56 overflow-visible"
               >
                 <defs>
                   <linearGradient id="growthArea" x1="0" y1="0" x2="0" y2="1">
@@ -477,11 +470,10 @@ export default function DashboardPage() {
                 </defs>
 
                 {/* Horizontal grid lines */}
-                {[0, 0.25, 0.5, 0.75, 1].map((t) => {
-                  const y = padTop + plotH - t * plotH;
-                  const label = Math.round(minVal + t * rangeVal);
+                {yAxisTicks.map((label) => {
+                  const y = padTop + plotH - ((label - minVal) / rangeVal) * plotH;
                   return (
-                    <g key={t}>
+                    <g key={label}>
                       <line
                         x1={padLeft}
                         y1={y}
@@ -531,7 +523,7 @@ export default function DashboardPage() {
                           textAnchor="middle"
                           className="fill-[#9A8785] text-[10px]"
                         >
-                          {c.point.date.slice(5)}
+                          {formatChartDate(c.point.date, { month: 'short', day: 'numeric' })}
                         </text>
                       )}
                       <circle
@@ -541,19 +533,46 @@ export default function DashboardPage() {
                         fill={isHovered ? '#D93D26' : '#FF644E'}
                         stroke="#FFFFFF"
                         strokeWidth="1.5"
+                        pointerEvents="none"
                       />
                       <rect
-                        x={c.x - Math.max(8, plotW / Math.max(1, coords.length) / 2)}
-                        y={padTop}
-                        width={Math.max(16, plotW / Math.max(1, coords.length))}
-                        height={plotH}
+                        x={c.x - Math.max(10, plotW / Math.max(1, coords.length) / 2)}
+                        y={c.y - 12}
+                        width={Math.max(20, plotW / Math.max(1, coords.length))}
+                        height={24}
                         fill="transparent"
                         className="cursor-pointer"
+                        onMouseMove={() => setHoveredIdx(idx)}
                         onMouseEnter={() => setHoveredIdx(idx)}
                       />
                     </g>
                   );
                 })}
+                {hoveredIdx !== null && coords[hoveredIdx] && (() => {
+                  const c = coords[hoveredIdx];
+                  const tooltipWidth = 154;
+                  const tooltipX = Math.max(4, Math.min(svgWidth - tooltipWidth - 4, c.x - tooltipWidth / 2));
+                  const tooltipY = Math.max(2, c.y - 52);
+                  return (
+                    <g pointerEvents="none">
+                      <rect
+                        x={tooltipX}
+                        y={tooltipY}
+                        width={tooltipWidth}
+                        height={38}
+                        rx={8}
+                        fill="#231817"
+                        opacity="0.96"
+                      />
+                      <text x={tooltipX + 10} y={tooltipY + 15} fill="#FFFFFF" fontSize="10" fontWeight="600">
+                        {formatChartDate(c.point.date, { month: 'short', day: 'numeric', year: 'numeric' })}
+                      </text>
+                      <text x={tooltipX + 10} y={tooltipY + 29} fill="#FFD5CC" fontSize="10">
+                        {chartMetric === 'newUsers' ? 'Signups' : 'Total users'}: {c.val}
+                      </text>
+                    </g>
+                  );
+                })()}
               </svg>
             </div>
           )}
@@ -641,7 +660,7 @@ export default function DashboardPage() {
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]">
+                {/* <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#FAF7F5] border border-[#EDE4E1]">
                   <div className="flex items-center gap-3">
                     <div className="p-2 rounded-xl bg-pink-100 text-pink-600">
                       <HeartHandshake className="w-4 h-4" />
@@ -652,7 +671,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div className="font-impact text-xl text-[#231817]">{totalFriendships}</div>
-                </div>
+                </div> */}
 
                 <div
                   onClick={() => router.push('/dashboard/users?status=blocked')}
@@ -675,7 +694,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="pt-4 border-t border-[#EDE4E1] mt-4">
+            {/* <div className="pt-4 border-t border-[#EDE4E1] mt-4">
               <button
                 type="button"
                 onClick={() => router.push('/dashboard/pipeline')}
@@ -684,7 +703,7 @@ export default function DashboardPage() {
                 <Activity className="w-3.5 h-3.5 text-[#FF644E]" />
                 Inspect Video Processing Pipeline
               </button>
-            </div>
+            </div> */}
           </div>
         </div>
       </main>

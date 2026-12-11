@@ -95,27 +95,27 @@ export function ConfirmationModal({
               {getIcon()}
             </div>
             <div>
-              <AlertDialogTitle className="break-all">{title}</AlertDialogTitle>
+              <AlertDialogTitle className="break-words">{title}</AlertDialogTitle>
             </div>
           </div>
           {description && (
-            <AlertDialogDescription className="pt-2 break-all">
+            <AlertDialogDescription className="pt-2 break-words">
               {description}
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
 
-        <div className="space-y-4 py-2 break-all">
+        <div className="space-y-4 py-2 break-words">
           {consequences.length > 0 && (
             <div className="p-4 bg-[#FAF7F5] rounded-2xl border border-[#EDE4E1] space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider text-[#786665]">
                 Immediate System Impact
               </div>
-              <ul className="space-y-1.5 text-xs text-[#231817] break-all">
+              <ul className="space-y-1.5 text-xs text-[#231817] break-words">
                 {consequences.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2 break-all">
+                  <li key={idx} className="flex items-start gap-2 break-words">
                     <span className="text-rose-500 font-bold shrink-0">•</span>
-                    <span className="break-all">{item}</span>
+                    <span className="break-words">{item}</span>
                   </li>
                 ))}
               </ul>

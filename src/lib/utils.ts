@@ -6,6 +6,12 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
+const emojiCharacters = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
+
+export function stripEmojis(value: string): string {
+  return value.replace(emojiCharacters, '');
+}
+
 /**
  * Filter out empty strings, null, and undefined values from query objects.
  * Strictly prevents 422 'Unrecognized key' or invalid empty filter errors.
