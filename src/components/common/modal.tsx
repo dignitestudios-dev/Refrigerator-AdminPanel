@@ -41,19 +41,19 @@ export function Modal({
         {(title || effectiveDescription) && (
           <DialogHeader>
             {title && (
-              <DialogTitle className="text-lg font-bold text-[#231817] leading-snug break-all">
+              <DialogTitle className="text-lg font-bold text-[#231817] leading-snug break-words">
                 {title}
               </DialogTitle>
             )}
             {effectiveDescription && (
-              <DialogDescription className="text-xs sm:text-sm text-[#786665] break-all">
+              <DialogDescription className="text-xs sm:text-sm text-[#786665] break-words">
                 {effectiveDescription}
               </DialogDescription>
             )}
           </DialogHeader>
         )}
 
-        <div className="py-2 overflow-y-auto flex-1 break-all no-scrollbar">{children}</div>
+        <div className="py-2 overflow-y-auto flex-1 break-words no-scrollbar">{children}</div>
 
         {footer && <DialogFooter>{footer}</DialogFooter>}
       </DialogContent>

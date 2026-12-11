@@ -314,7 +314,7 @@ function AuditLogsContent() {
               </div>
               <div>
                 <div className="text-[#786665] font-semibold">Target</div>
-                <div className="font-semibold text-[#231817] mt-0.5 break-all">
+                <div className="font-semibold text-[#231817] mt-0.5 break-words">
                   {selectedLog.entityType ? `${selectedLog.entityType}: ${selectedLog.entityLabel || selectedLog.entityId || '—'}` : '—'}
                 </div>
               </div>

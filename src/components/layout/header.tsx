@@ -30,6 +30,7 @@ import {
 import { ConfirmationModal } from '@/components/common/confirmation-modal';
 import { Modal } from '@/components/common/modal';
 import { HamburgerIcon } from '@/components/ui/hamburger-icon';
+import { stripEmojis } from '@/lib/utils';
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
@@ -219,11 +220,12 @@ export function Header({ onToggleSidebar, title, subtitle }: HeaderProps) {
               type="text"
               maxLength={100}
               value={nameInput}
-              onChange={(e) => setNameInput(e.target.value)}
+              onChange={(e) => setNameInput(stripEmojis(e.target.value))}
               placeholder="Enter display name"
               className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-sm text-[#231817] focus:outline-none focus:border-[#FF644E]"
               required
             />
+            <p className="text-[11px] text-[#9A8785] mt-1">Emoji characters aren’t allowed.</p>
             <p className="text-[11px] text-[#786665] mt-1">{nameInput.trim().length}/100 characters</p>
           </div>
 

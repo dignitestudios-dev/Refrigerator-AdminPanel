@@ -18,13 +18,18 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   X,
+  UserPen,
+  Loader2,
 } from 'lucide-react';
 import { useAuth } from '@/lib/context/auth-context';
+import { useToast } from '@/lib/context/toast-context';
 import { useSidebar } from '@/lib/context/sidebar-context';
 import { useQuery } from '@tanstack/react-query';
 import { analyticsApi } from '@/lib/api/client';
 import { cn } from '@/lib/utils';
 import { ConfirmationModal } from '@/components/common/confirmation-modal';
+import { Modal } from '@/components/common/modal';
+import { stripEmojis } from '@/lib/utils';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -41,7 +46,8 @@ interface SidebarProps {
 
 export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarProps) {
   const pathname = usePathname();
-  const { admin, logout } = useAuth();
+  const { admin, logout, updateAdminName } = useAuth();
+  const { error: toastError } = useToast();
   const {
     isCollapsed,
     toggleCollapsed,
@@ -50,6 +56,35 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
   } = useSidebar();
 
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [nameInput, setNameInput] = useState('');
+  const [isSavingName, setIsSavingName] = useState(false);
+
+  const handleOpenProfileModal = () => {
+    setNameInput(admin?.name || '');
+    setShowProfileModal(true);
+  };
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = nameInput.trim();
+    if (!trimmed || trimmed.length > 100) {
+      toastError('Display name must be between 1 and 100 characters.');
+      return;
+    }
+    setIsSavingName(true);
+    try {
+      await updateAdminName(trimmed);
+      setShowProfileModal(false);
+    } catch (err: unknown) {
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ||
+        'Failed to update display name';
+      toastError(msg);
+    } finally {
+      setIsSavingName(false);
+    }
+  };
 
   // Allow optional props to override context for mobile drawer
   const effectiveIsOpen = propIsOpen !== undefined ? propIsOpen : isMobileOpen;
@@ -123,7 +158,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
       {/* Mobile backdrop */}
       {effectiveIsOpen && (
         <div
-          className="fixed inset-0 z-40 bg-[#231817]/35 backdrop-blur-xs md:hidden transition-opacity"
+          className="fixed inset-0 z-40 bg-[#231817]/45 backdrop-blur-sm md:hidden animate-in fade-in duration-200 motion-reduce:animate-none"
           onClick={effectiveOnClose}
         />
       )}
@@ -132,7 +167,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
       <aside
         id="mobile-sidebar"
         className={cn(
-          "fixed top-0 bottom-0 left-0 z-40 bg-white border-r border-[#EDE4E1] flex flex-col transition-all duration-300 ease-in-out",
+          "fixed top-0 bottom-0 left-0 z-40 bg-gradient-to-b from-white via-white to-[#FFFAF8] border-r border-[#EDE4E1]  flex flex-col transition-[width,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
           "w-72",
           isCollapsed && "md:w-20",
           effectiveIsOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
@@ -141,7 +176,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
         {/* Brand / Logo Header */}
         <div
           className={cn(
-            "border-b border-[#EDE4E1] flex items-center shrink-0 transition-all",
+            "border-b border-[#EDE4E1] flex items-center shrink-0 transition-all duration-300",
             isCollapsed
               ? "px-5 py-4 justify-between gap-3 md:px-2 md:py-3.5 md:justify-center md:flex-col md:gap-2"
               : "px-5 py-4 justify-between gap-3"
@@ -169,7 +204,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
             </Link>
 
             <div className={cn("min-w-0", isCollapsed && "md:hidden")}>
-              <div className="font-impact text-[19px] text-[#231817] tracking-wider leading-none">
+              <div className="font-impact text-[19px] text-[#231817] tracking-wider leading-none transition-colors hover:text-[#D93D26]">
                 REFRIGERATOR
               </div>
               <div className="text-[11px] text-[#786665] font-medium mt-1 truncate">
@@ -182,7 +217,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
           <button
             type="button"
             onClick={toggleCollapsed}
-            className="hidden md:flex p-1.5 rounded-lg text-[#9A8785] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer shrink-0"
+            className="hidden md:flex p-1.5 rounded-lg text-[#9A8785] hover:text-[#231817] hover:bg-[#FAF7F5] hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer shrink-0"
             title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
             aria-label={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
           >
@@ -197,7 +232,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
           <button
             type="button"
             onClick={effectiveOnClose}
-            className="md:hidden p-1.5 rounded-lg text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] transition-colors cursor-pointer shrink-0"
+            className="md:hidden p-1.5 rounded-lg text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] hover:rotate-90 transition-all duration-200 cursor-pointer shrink-0"
             title="Close Sidebar"
             aria-label="Close Sidebar"
           >
@@ -208,12 +243,12 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
         {/* Navigation Links */}
         <nav
           className={cn(
-            "flex-1 overflow-y-auto overflow-x-hidden",
+            "flex-1 overflow-y-auto overflow-x-hidden scroll-smooth",
             isCollapsed ? "px-3 py-4 md:px-2.5 md:py-4 space-y-5 md:space-y-2" : "px-3 py-4 space-y-5"
           )}
         >
           {navSections.map((section, sIdx) => (
-            <div key={section.title} className="space-y-1">
+            <div key={section.title} className="space-y-1 animate-in fade-in slide-in-from-left-1 duration-300 motion-reduce:animate-none" style={{ animationDelay: `${sIdx * 45}ms`, animationFillMode: 'both' }}>
               {/* Divider between groups in desktop collapsed mode */}
               {isCollapsed && sIdx > 0 && (
                 <div className="hidden md:block w-6 h-px bg-[#EDE4E1] mx-auto my-2.5" />
@@ -242,12 +277,12 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                       href={item.href}
                       onClick={effectiveOnClose}
                       className={cn(
-                        "relative flex items-center rounded-xl transition-colors duration-150 cursor-pointer",
+                        "relative flex items-center rounded-xl transition-[background-color,color,transform,box-shadow] duration-200 ease-out cursor-pointer hover:translate-x-0.5 active:scale-[0.98]",
                         isCollapsed
                           ? "h-10 px-3 justify-between text-[13px] md:w-10 md:h-10 md:mx-auto md:px-0 md:justify-center"
                           : "h-10 px-3 justify-between text-[13px]",
                         isActive
-                          ? "bg-[#FFF3F0] text-[#D93D26] font-semibold"
+                          ? "bg-gradient-to-r from-[#FFF0ED] to-[#FFF8F6] text-[#D93D26] font-semibold shadow-[inset_0_0_0_1px_rgba(255,100,78,0.12)]"
                           : "text-[#5E4E4C] hover:text-[#231817] hover:bg-[#FAF7F5] font-medium"
                       )}
                     >
@@ -255,7 +290,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                       {isActive && (
                         <span
                           className={cn(
-                            "absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF644E]",
+                            "absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[#FF644E] shadow-[0_0_10px_rgba(255,100,78,0.65)] animate-in zoom-in-y duration-200",
                             isCollapsed && "md:hidden"
                           )}
                         />
@@ -264,7 +299,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                       <div className={cn("flex items-center min-w-0", isCollapsed ? "gap-3 md:gap-0" : "gap-3")}>
                         <Icon
                           className={cn(
-                            "w-[18px] h-[18px] shrink-0 transition-colors",
+                            "w-[18px] h-[18px] shrink-0 transition-all duration-200 group-hover:scale-110 group-active:scale-95",
                             isActive
                               ? "text-[#FF644E]"
                               : "text-[#8C7A78] group-hover:text-[#231817]"
@@ -279,7 +314,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                       {item.badge !== undefined && (
                         <span
                           className={cn(
-                            "min-w-[20px] h-5 px-1.5 rounded-md text-[11px] font-semibold flex items-center justify-center shrink-0",
+                            "min-w-[20px] h-5 px-1.5 rounded-md text-[11px] font-semibold flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110",
                             isActive
                               ? "bg-[#FF644E] text-white"
                               : "bg-[#FFE8E4] text-[#D93D26]",
@@ -331,7 +366,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
               <button
                 type="button"
                 className={cn(
-                  "rounded-xl transition-colors cursor-pointer text-left outline-none group hover:bg-[#FAF7F5]",
+                  "rounded-xl transition-all duration-200 cursor-pointer text-left outline-none group hover:bg-white hover:shadow-sm hover:ring-1 hover:ring-[#EDE4E1] active:scale-[0.98]",
                   isCollapsed
                     ? "w-full flex items-center justify-between gap-2.5 p-2 md:w-10 md:h-10 md:justify-center md:p-0"
                     : "w-full flex items-center justify-between gap-2.5 p-2"
@@ -339,7 +374,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                 title={isCollapsed ? `Superadmin (${admin?.email || 'admin'})` : undefined}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="relative w-8 h-8 rounded-full bg-[#FFE8E4] border border-[#FFD5CC] flex items-center justify-center text-[#D93D26] font-bold text-xs shrink-0">
+                  <div className="relative w-8 h-8 rounded-full bg-gradient-to-br from-[#FFF0ED] to-[#FFD5CC] border border-[#FFD5CC] flex items-center justify-center text-[#D93D26] font-bold text-xs shrink-0 transition-transform duration-200 group-hover:scale-105 group-hover:rotate-3">
                     SA
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
                   </div>
@@ -354,7 +389,7 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                 </div>
                 <ChevronsUpDown
                   className={cn(
-                    "w-4 h-4 text-[#9A8785] group-hover:text-[#231817] shrink-0 transition-colors",
+                    "w-4 h-4 text-[#9A8785] group-hover:text-[#231817] shrink-0 transition-transform duration-200 group-hover:rotate-180",
                     isCollapsed && "md:hidden"
                   )}
                 />
@@ -371,22 +406,27 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                 <div className="text-[11px] text-[#786665] font-normal">Super Admin</div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={handleOpenProfileModal} className="flex items-center gap-2 cursor-pointer">
+                <UserPen className="w-4 h-4 text-[#786665]" />
+                <span>Edit Display Name</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
                 <Link href="/dashboard" className="flex items-center gap-2 w-full cursor-pointer">
                   <LayoutDashboard className="w-4 h-4 text-[#786665]" />
-                  <span>Dashboard Overview</span>
+                  <span>Dashboard</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href="/dashboard/reports" className="flex items-center gap-2 w-full cursor-pointer">
                   <ShieldAlert className="w-4 h-4 text-[#786665]" />
-                  <span>Moderate Reports</span>
+                  <span>Review Reports</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link href="/dashboard/notifications" className="flex items-center gap-2 w-full cursor-pointer">
                   <Bell className="w-4 h-4 text-[#786665]" />
-                  <span>Notification Broadcasts</span>
+                  <span>Broadcasts</span>
                 </Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -396,12 +436,58 @@ export function Sidebar({ isOpen: propIsOpen, onClose: propOnClose }: SidebarPro
                 className="flex items-center gap-2 text-rose-600 focus:text-rose-600 cursor-pointer font-semibold"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Sign Out</span>
+                <span>Log Out</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </aside>
+
+      <Modal
+        isOpen={showProfileModal}
+        onClose={() => !isSavingName && setShowProfileModal(false)}
+        title="Edit Display Name"
+        description="Update your Super Admin display name shown in the top bar and audit logs."
+        size="sm"
+      >
+        <form onSubmit={handleSaveName} className="space-y-4">
+          <div>
+            <label htmlFor="sidebar-admin-display-name" className="block text-xs font-bold text-[#231817] mb-1.5">
+              Display Name *
+            </label>
+            <input
+              id="sidebar-admin-display-name"
+              type="text"
+              maxLength={100}
+              value={nameInput}
+              onChange={(e) => setNameInput(stripEmojis(e.target.value))}
+              placeholder="Enter display name"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#FAF7F5] border border-[#EDE4E1] text-sm text-[#231817] focus:outline-none focus:border-[#FF644E]"
+              required
+            />
+            <p className="text-[11px] text-[#9A8785] mt-1">Emoji characters aren’t allowed.</p>
+            <p className="text-[11px] text-[#786665] mt-1">{nameInput.trim().length}/100 characters</p>
+          </div>
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowProfileModal(false)}
+              disabled={isSavingName}
+              className="px-4 py-2 rounded-xl border border-[#EDE4E1] text-xs font-semibold text-[#786665] hover:text-[#231817] hover:bg-[#FAF7F5] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSavingName}
+              className="px-4 py-2 rounded-xl bg-[#FF644E] hover:bg-[#F04730] text-white text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {isSavingName && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Save Name
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Logout Confirmation Modal (§11, Operation Confirmation) */}
       <ConfirmationModal

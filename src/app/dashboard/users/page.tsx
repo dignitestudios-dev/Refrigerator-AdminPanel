@@ -74,13 +74,14 @@ function UsersContent() {
 
   // Pagination & Filters
   const [page, setPage] = useState(1);
-  const limit = 15;
+  const limit = 10;
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebounce(search, 400);
 
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'blocked'>(
     initialStatus === 'blocked' ? 'blocked' : initialStatus === 'active' ? 'active' : 'all'
   );
+
   const [methodFilter, setMethodFilter] = useState<'all' | SignUpMethod>('all');
   const [joinedFrom, setJoinedFrom] = useState('');
   const [joinedTo, setJoinedTo] = useState('');
@@ -338,7 +339,7 @@ function UsersContent() {
       sortable: true,
       sortKey: 'email',
       render: (u) => (
-        <span className="text-xs font-medium text-[#786665] break-all">{u.email}</span>
+        <span className="text-xs font-medium text-[#786665] break-words">{u.email}</span>
       ),
     },
     {
@@ -624,7 +625,7 @@ function UsersContent() {
                   <h4 className="font-bold text-base text-[#231817] truncate">
                     {userDetail.user.name || 'No Display Name'}
                   </h4>
-                  <p className="text-xs text-[#786665] break-all">
+                  <p className="text-xs text-[#786665] break-words">
                     @{userDetail.user.username || 'no-username'} • {userDetail.user.email}
                   </p>
                   <div className="flex flex-wrap items-center gap-2 mt-1.5">
@@ -1255,10 +1256,15 @@ function UsersContent() {
   );
 }
 
+function UsersPageWithStatusKey() {
+  const searchParams = useSearchParams();
+  return <UsersContent key={searchParams.get('status') || 'all'} />;
+}
+
 export default function UsersPage() {
   return (
     <Suspense fallback={<div className="p-8 text-xs text-[#786665]">Loading user management...</div>}>
-      <UsersContent />
+      <UsersPageWithStatusKey />
     </Suspense>
   );
 }

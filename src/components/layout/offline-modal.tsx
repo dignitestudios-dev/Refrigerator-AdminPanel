@@ -101,7 +101,7 @@ export function OfflineModal() {
       <div className="fixed inset-0 bg-[#231817]/70 backdrop-blur-md modal-overlay-animate" />
 
       {/* Modal Card */}
-      <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#EDE4E1] overflow-hidden z-10 modal-card-animate no-scrollbar p-6 sm:p-8 text-center space-y-6 break-all">
+      <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border border-[#EDE4E1] overflow-hidden z-10 modal-card-animate no-scrollbar p-6 sm:p-8 text-center space-y-6 break-words">
         {/* Animated Offline Icon */}
         <div className="relative mx-auto w-20 h-20 rounded-3xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shadow-lg shadow-rose-600/15 animate-soft-pulse">
           <WifiOff className="w-10 h-10 stroke-[1.75]" />
